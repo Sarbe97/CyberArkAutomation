@@ -1,2 +1,4 @@
 Others/RDP-Launcher/tt@tt.cpm-ABCDEFGH.rdp
 *.rdp
+/MockCyberArkServer
+*.log

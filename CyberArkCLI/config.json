@@ -4,7 +4,7 @@
   "UserCacheTTL": 30,
   "LogLevel": "INFO",
   "CCP": {
-    "Url": "https://ccp.company.com/AIMWebService/api/Accounts",
+    "Url": "http://localhost:8080/AIMWebService/api/Accounts",
     "AppId": "CyberArkHealthCheck",
     "Safe": "PAM-Health",
     "Object": "SchedulerServiceAccount"

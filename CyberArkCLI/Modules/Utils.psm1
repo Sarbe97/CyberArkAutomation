@@ -109,62 +109,104 @@ function Get-CACOutputDir {
 
 
 # ============================================================
-# FILE PICKER UTILITY
+# FILE PATH & BATCH INPUT UTILITIES (No GUI Browse Popups)
 # ============================================================
 function Get-CACFilePath {
     <#
     .SYNOPSIS
-        Opens a file picker dialog to select a file.
-        Falls back to Read-Host if dialog cannot be opened.
+        Prompts the user to manually enter a full file path (no GUI browse popup).
     #>
     [CmdletBinding()]
     param(
-        [string]$Title = "Select File",
-        [string]$Filter = "CSV Files (*.csv)|*.csv|All Files (*.*)|*.*",
-        [string]$InitialDirectory = $null
+        [string]$Title = "Enter CSV File Path",
+        [string]$Filter = "",
+        [string]$InitialDirectory = $null,
+        [string]$Instruction = ""
     )
 
-    # Try to load Windows Forms for the dialog
-    $dialogSuccess = $false
-    $selectedPath = $null
-
-    try {
-        Add-Type -AssemblyName System.Windows.Forms
-        $openFileDialog = New-Object System.Windows.Forms.OpenFileDialog
-        $openFileDialog.Title = $Title
-        $openFileDialog.Filter = $Filter
-        
-        if ($InitialDirectory -and (Test-Path $InitialDirectory)) {
-            $openFileDialog.InitialDirectory = $InitialDirectory
-        }
-        else {
-            $openFileDialog.InitialDirectory = [Environment]::GetFolderPath("MyDocuments")
-        }
-
-        # Show dialog
-        if ($openFileDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-            $selectedPath = $openFileDialog.FileName
-            $dialogSuccess = $true
-        }
-    }
-    catch {
-        Write-Verbose "Could not open file dialog: $($_.Exception.Message)"
+    if (-not [string]::IsNullOrWhiteSpace($Instruction)) {
+        Write-Host $Instruction -ForegroundColor Yellow
     }
 
-    # Fallback to Read-Host if dialog didn't work or was cancelled
-    if (-not $dialogSuccess) {
-        if (-not [string]::IsNullOrWhiteSpace($selectedPath)) {
-            return $selectedPath
-        }
-        
-        Write-Host "$Title (Enter full path): " -ForegroundColor Yellow -NoNewline
-        $inputPath = Read-Host
-        if (-not [string]::IsNullOrWhiteSpace($inputPath)) {
-            return $inputPath.Trim('"') # Remove quotes if user pasted path with quotes
-        }
+    $inputPath = Read-Host "$Title (full path)"
+    if ([string]::IsNullOrWhiteSpace($inputPath)) {
+        Write-Host "No file path provided." -ForegroundColor Yellow
+        return $null
     }
-    
-    return $selectedPath
+
+    $cleanPath = $inputPath.Trim().Trim('"', "'")
+    if (-not (Test-Path -LiteralPath $cleanPath -PathType Leaf)) {
+        Write-Host "File not found: $cleanPath" -ForegroundColor Red
+        return $null
+    }
+
+    return $cleanPath
+}
+
+function Read-CACListOrCsv {
+    <#
+    .SYNOPSIS
+        Streamlined input helper: accepts comma-separated manual input OR a simple CSV file path.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$Title = "Select Input Method",
+        [string]$ManualPrompt = "Enter value(s) (comma-separated)",
+        [Parameter(Mandatory = $true)]
+        [string]$CsvHeader,
+        [string[]]$FallbackHeaders = @()
+    )
+
+    Write-Host ""
+    Write-Host "=== $Title ===" -ForegroundColor Cyan
+    Write-Host "1. Manual Input (Single or comma-separated)"
+    Write-Host "2. CSV File (Full path | Single column header: $CsvHeader)"
+
+    $choice = (Read-Host "Select Input Method (1/2)").Trim()
+
+    if ($choice -eq '1') {
+        $raw = Read-Host $ManualPrompt
+        if ([string]::IsNullOrWhiteSpace($raw)) {
+            return @()
+        }
+        return @($raw -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    }
+    elseif ($choice -eq '2') {
+        $csvPath = Get-CACFilePath -Title "Enter CSV File Path" -Instruction "CSV Format: Single column with header '$CsvHeader'"
+        if (-not $csvPath) {
+            return $null
+        }
+
+        $rows = @(Import-Csv -LiteralPath $csvPath)
+        if ($rows.Count -eq 0) {
+            Write-Host "CSV file is empty." -ForegroundColor Yellow
+            return @()
+        }
+
+        $headersToTry = @($CsvHeader) + $FallbackHeaders
+        $items = [System.Collections.Generic.List[string]]::new()
+        foreach ($row in $rows) {
+            $val = $null
+            foreach ($h in $headersToTry) {
+                if ($row.PSObject.Properties[$h] -and -not [string]::IsNullOrWhiteSpace($row.$h)) {
+                    $val = $row.$h.Trim()
+                    break
+                }
+            }
+            if ($val) {
+                $items.Add($val)
+            }
+        }
+
+        if ($items.Count -eq 0) {
+            Write-Host "No valid values found under column '$CsvHeader'." -ForegroundColor Yellow
+        }
+        return @($items)
+    }
+    else {
+        Write-Host "Invalid selection." -ForegroundColor Red
+        return $null
+    }
 }
 
 # ============================================================
@@ -306,4 +348,4 @@ function Send-CACEmail {
     }
 }
 
-Export-ModuleMember -Function Initialize-CACLogging, Write-Log, Convert-CACTimestamp, Get-CACOutputDir, Get-CACFilePath, Get-CACMailConfig, Send-CACEmail
+Export-ModuleMember -Function Initialize-CACLogging, Write-Log, Convert-CACTimestamp, Get-CACOutputDir, Get-CACFilePath, Read-CACListOrCsv, Get-CACMailConfig, Send-CACEmail

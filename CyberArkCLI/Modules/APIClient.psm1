@@ -193,7 +193,10 @@ function Invoke-CACAPIRequest {
         [string]$ContentType = "application/json",
 
         [Parameter(Mandatory = $false)]
-        [string]$LogLevelOnError = "ERROR"
+        [string]$LogLevelOnError = "ERROR",
+
+        [Parameter(Mandatory = $false)]
+        [switch]$SkipRelogin
     )
 
     Write-Log "API Request: $Method $Endpoint" "DEBUG"
@@ -241,6 +244,36 @@ function Invoke-CACAPIRequest {
         $err = $_
         $ex = $_.Exception
         $errorMessage = $ex.Message
+        $statusCode = $null
+        if ($ex.Response -and $null -ne $ex.Response.StatusCode) {
+            try { $statusCode = [int]$ex.Response.StatusCode } catch { }
+        }
+
+        # Handle 401 Unauthorized (session timeout) with single re-login retry
+        if ($statusCode -eq 401 -and -not $SkipRelogin -and (Get-Command Invoke-CACLogin -ErrorAction SilentlyContinue)) {
+            Write-Log "Session expired (401 Unauthorized). Attempting re-authentication..." "WARN"
+            $reloginOk = $false
+            if ($global:CACLoginMethod -eq "CCP") {
+                Write-Host "Session expired (401). Re-authenticating via CCP..." -ForegroundColor Yellow
+                $reloginOk = Invoke-CACLogin -CCP
+            }
+            else {
+                $ans = Read-Host "Session expired (401 Unauthorized). Re-login now? (Y/N)"
+                if ($ans -match '^[Yy]$') {
+                    $reloginOk = switch ($global:CACLoginMethod) {
+                        "LDAP" { Invoke-CACLogin -LDAP }
+                        "SAML" { Invoke-CACLogin -SAML }
+                        default { Invoke-CACLogin }
+                    }
+                }
+            }
+
+            if ($reloginOk) {
+                Write-Log "Re-authentication succeeded. Retrying $Method $Endpoint" "INFO"
+                return Invoke-CACAPIRequest -Method $Method -Endpoint $Endpoint -Body $Body -ContentType $ContentType -LogLevelOnError $LogLevelOnError -SkipRelogin
+            }
+        }
+
         $responseBody = $null
 
         # Try ErrorDetails first, fall back to reading the response stream

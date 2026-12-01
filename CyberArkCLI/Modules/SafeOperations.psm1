@@ -90,26 +90,9 @@ function Export-CACSafeAccountCounts {
     Write-Log "Started Export-CACSafeAccountCounts()" "DEBUG"
 
     # Input selection
-    Write-Host "=== Safe Account Inventory ===" -ForegroundColor Cyan
-    Write-Host "1. Manual List (Comma separated)"
-    Write-Host "2. CSV Input (Header: SafeName)"
-    $mode = Read-Host "Select Input Mode"
-
-    $safesInput = @()
     $outPathBase = Get-CACOutputDir
-
-    if ($mode -eq '1') {
-        $safesInput = (Read-Host "Enter Safe Names") -split "," | ForEach-Object { $_.Trim() }
-    }
-    elseif ($mode -eq '2') {
-        $csvPath = Read-Host "Enter CSV Path"
-        if (!(Test-Path $csvPath)) { Write-Host "File not found!" -ForegroundColor Red; return }
-        $safesInput = (Import-Csv $csvPath).SafeName | ForEach-Object { $_.Trim() }
-    }
-    else { return }
-
-    if ($safesInput.Count -eq 0) {
-        Write-Host "No safes to process." -ForegroundColor Yellow
+    $safesInput = Read-CACListOrCsv -Title "Safe Account Inventory" -ManualPrompt "Enter Safe Name(s) (comma-separated)" -CsvHeader "SafeName"
+    if ($null -eq $safesInput -or $safesInput.Count -eq 0) {
         return
     }
 
@@ -188,27 +171,10 @@ function Export-CACConsolidatedReport {
     # ==========================================
     # 1. INPUT SELECTION
     # ==========================================
-    Write-Host "=== Safe Export Wizard ===" -ForegroundColor Cyan
-    Write-Host "1. Manual List (Comma separated)"
-    Write-Host "2. CSV Input (Header: SafeName)"
-    $inputMode = Read-Host "Select Input Source"
-
-    $safesInput = @()
     $outPathBase = Get-CACOutputDir
-
-    if ($inputMode -eq '1') {
-        $safesInput = (Read-Host "Enter Safe Names") -split "," | ForEach-Object { $_.Trim() }
-    }
-    elseif ($inputMode -eq '2') {
-        $csvPath = Read-Host "Enter CSV Path"
-        if (!(Test-Path $csvPath)) { Write-Host "File not found!" -ForegroundColor Red; return }
-        $safesInput = (Import-Csv $csvPath).SafeName | ForEach-Object { $_.Trim() }
-        $outPathBase = Split-Path $csvPath -Parent
-    }
-    else { return }
-
-    if ($safesInput.Count -eq 0) {
-        Write-Host "No safes to process." -ForegroundColor Yellow; return
+    $safesInput = Read-CACListOrCsv -Title "Safe Export Wizard" -ManualPrompt "Enter Safe Name(s) (comma-separated)" -CsvHeader "SafeName"
+    if ($null -eq $safesInput -or $safesInput.Count -eq 0) {
+        return
     }
 
     # ==========================================
@@ -556,6 +522,76 @@ function Get-CACResponseData {
     return @()
 }
 
+# =========================================================
+# 4. View Safe Details & Members in Console
+# =========================================================
+function Show-CACSafeDetails {
+    <#
+    .SYNOPSIS
+        Displays Safe properties and members with their enabled permissions in the console.
+    #>
+    [CmdletBinding()]
+    param()
+
+    Write-Log "Started Show-CACSafeDetails()" "DEBUG"
+
+    $safeInput = Read-Host "Enter Safe Name(s) (comma-separated)"
+    if ([string]::IsNullOrWhiteSpace($safeInput)) {
+        Write-Host "Safe name cannot be empty." -ForegroundColor Yellow
+        return
+    }
+
+    $safeNames = @($safeInput -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
+    foreach ($safeName in $safeNames) {
+        $encoded = [System.Web.HttpUtility]::UrlEncode($safeName)
+        try {
+            $safe = Invoke-CACAPIRequest -Method GET -Endpoint "/API/Safes/$encoded"
+        }
+        catch {
+            Write-Host "Safe '$safeName' not found or inaccessible: $($_.Exception.Message)" -ForegroundColor Red
+            continue
+        }
+
+        Write-Host ""
+        Write-Host "===== Safe: $($safe.safeName) =====" -ForegroundColor Cyan
+        Write-Host "  Description : $($safe.description)"
+        Write-Host "  Location    : $($safe.location)"
+        Write-Host "  ManagingCPM : $($safe.managingCPM)"
+        Write-Host "  Retention   : $($safe.numberOfVersionsRetention) versions / $($safe.numberOfDaysRetention) days"
+        Write-Host "  OLAC        : $($safe.olacEnabled)"
+
+        try {
+            $memResp = Invoke-CACAPIRequest -Method GET -Endpoint "/API/Safes/$encoded/Members"
+            $members = Get-CACResponseData -Response $memResp -PropertyNames @("value", "Members")
+            if (-not $members -or $members.Count -eq 0) {
+                Write-Host "  (No members found)" -ForegroundColor Yellow
+            }
+            else {
+                $rows = foreach ($m in $members) {
+                    $enabledPerms = @()
+                    if ($m.permissions) {
+                        $enabledPerms = $m.permissions.PSObject.Properties |
+                            Where-Object { $_.Value -eq $true } |
+                            ForEach-Object { $_.Name }
+                    }
+                    [PSCustomObject]@{
+                        MemberName  = $m.memberName
+                        MemberType  = $m.memberType
+                        Permissions = ($enabledPerms -join ", ")
+                    }
+                }
+                Write-Host ""
+                Write-Host "  --- Members ($($rows.Count)) ---" -ForegroundColor Yellow
+                $rows | Format-Table -AutoSize -Wrap
+            }
+        }
+        catch {
+            Write-Host "  Could not fetch members: $($_.Exception.Message)" -ForegroundColor Yellow
+        }
+    }
+}
+
 # ============================================================
 # EXPORT ALL FUNCTIONS
 # ============================================================
@@ -563,5 +599,6 @@ Export-ModuleMember -Function `
     Export-CACAllSafes, `
     Export-CACSafeAccountCounts, `
     Export-CACConsolidatedReport, `
+    Show-CACSafeDetails, `
     Get-CACResponseData
 

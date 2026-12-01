@@ -59,8 +59,8 @@ function Get-CACAccounts {
                     if ($s) { $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $s; Failed = $false } }
                 }
                 '3' {
-                    $p = Get-CACFilePath -Title "Select Search CSV" -Filter "CSV Files (*.csv)|*.csv"
-                    if (-not (Test-Path $p)) { throw "CSV file not found." }
+                    $p = Get-CACFilePath -Title "Enter Search CSV Path" -Instruction "CSV Format: Columns 'SafeName' (or 'Safe') and/or 'Search' (or 'Keywords')"
+                    if (-not $p) { return }
 
                     $csvData = Import-Csv $p
                     foreach ($row in $csvData) {
@@ -528,9 +528,8 @@ function Invoke-CACAccountReconcile {
                 }
             }
             elseif ($mode -eq '2') {
-                $CsvPath = Get-CACFilePath -Title "Select Account Reconcile CSV" -Filter "CSV Files (*.csv)|*.csv"
-                if ([string]::IsNullOrWhiteSpace($CsvPath) -or -not (Test-Path $CsvPath)) {
-                    Write-Host "CSV file not found." -ForegroundColor Red
+                $CsvPath = Get-CACFilePath -Title "Enter Account Reconcile CSV Path" -Instruction "CSV Format: Single column with header 'AccountID'"
+                if (-not $CsvPath) {
                     return
                 }
                 Write-Log "Processing CSV: $CsvPath" "INFO"
@@ -907,28 +906,33 @@ function Invoke-CACBatchAccountDeletion {
 
     # Interactive mode
     Write-Host "Select Deletion Mode:" -ForegroundColor Cyan
-    Write-Host "1. Single Account ID"
-    Write-Host "2. Batch CSV File"
+    Write-Host "1. Manual Input (Single or comma-separated Account IDs)"
+    Write-Host "2. Batch CSV File (Full path)"
 
     $mode = Read-Host "Mode (1/2)"
     if ($mode -eq '1') {
-        $val = Read-Host "Enter Account ID"
-        if (-not [string]::IsNullOrWhiteSpace($val)) { $Id = $val }
+        $val = Read-Host "Enter Account ID(s) to delete (comma-separated)"
+        if (-not [string]::IsNullOrWhiteSpace($val)) {
+            $ids = $val -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+            foreach ($accId in $ids) {
+                $itemsToProcess += [PSCustomObject]@{
+                    id            = $accId
+                    ProcessSource = "ManualInput"
+                }
+            }
+        }
     }
     elseif ($mode -eq '2') {
-        $CsvPath = Get-CACFilePath -Title "Select Account Deletion CSV" -Filter "CSV Files (*.csv)|*.csv"
+        $CsvPath = Get-CACFilePath -Title "Enter Account Deletion CSV Path" -Instruction "CSV Format: Single column with header 'AccountID' (or 'id')"
+        if (-not $CsvPath) { return }
     }
     else {
         Write-Warning "Invalid selection."
         return
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($Id)) {
-        Write-Log "Processing single ID: $Id" "INFO"
-        $itemsToProcess += [PSCustomObject]@{
-            id            = $Id
-            ProcessSource = "ManualInput"
-        }
+    if ($itemsToProcess.Count -gt 0) {
+        Write-Log "Processing $($itemsToProcess.Count) manual Account ID(s)" "INFO"
     }
     elseif (-not [string]::IsNullOrWhiteSpace($CsvPath)) {
         if (-not (Test-Path $CsvPath)) {
@@ -1550,6 +1554,143 @@ function New-CACAccountOnboardingTemplate {
 }
 
 # ============================================================
+# 12. Retrieve Account Password (by ID)
+# ============================================================
+function Get-CACAccountPassword {
+    <#
+    .SYNOPSIS
+        Retrieves the secret/password for a single Account ID with confirmation.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $false)]
+        [string]$AccountID
+    )
+
+    Write-Log "Started Get-CACAccountPassword()" "DEBUG"
+
+    if ([string]::IsNullOrWhiteSpace($AccountID)) {
+        $AccountID = Read-Host "Enter Account ID"
+    }
+    if ([string]::IsNullOrWhiteSpace($AccountID)) {
+        Write-Host "Account ID cannot be empty." -ForegroundColor Yellow
+        return
+    }
+
+    try {
+        $account = Invoke-CACAPIRequest -Method GET -Endpoint "/api/Accounts/$AccountID"
+        Write-Host ""
+        Write-Host "Account: $($account.userName) @ $($account.address) (Safe: $($account.safeName))" -ForegroundColor Cyan
+
+        $confirm = Read-Host "Retrieve password for this account? (Y/N)"
+        if ($confirm -notmatch '^[Yy]$') {
+            Write-Host "Cancelled." -ForegroundColor Yellow
+            return
+        }
+
+        $reason = Read-Host "Reason (optional, press Enter to skip)"
+        $body = if ([string]::IsNullOrWhiteSpace($reason)) { @{} } else { @{ reason = $reason.Trim() } }
+
+        $secret = Invoke-CACAPIRequest -Method POST -Endpoint "/api/Accounts/$AccountID/Password/Retrieve" -Body $body
+        Write-Host ""
+        Write-Host "===== Retrieved Secret =====" -ForegroundColor Green
+        Write-Host "  Account ID : $AccountID"
+        Write-Host "  Username   : $($account.userName)"
+        Write-Host "  Secret     : $secret" -ForegroundColor Yellow
+        Write-Host "============================" -ForegroundColor Green
+        Write-Log "Retrieved password for Account ID: $AccountID" "INFO"
+    }
+    catch {
+        Write-Log "Failed to retrieve password for $AccountID : $($_.Exception.Message)" "ERROR"
+        Write-Host "Error: $($_.Exception.Message)" -ForegroundColor Red
+    }
+}
+
+# ============================================================
+# 13. Update Account Properties / Toggle CPM (PATCH)
+# ============================================================
+function Update-CACAccountProperties {
+    <#
+    .SYNOPSIS
+        Updates properties on an existing account via PATCH /API/Accounts/{id}.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $false)]
+        [string]$AccountID
+    )
+
+    Write-Log "Started Update-CACAccountProperties()" "DEBUG"
+
+    if ([string]::IsNullOrWhiteSpace($AccountID)) {
+        $AccountID = Read-Host "Enter Account ID to update"
+    }
+    if ([string]::IsNullOrWhiteSpace($AccountID)) {
+        Write-Host "Account ID cannot be empty." -ForegroundColor Yellow
+        return
+    }
+
+    try {
+        $account = Invoke-CACAPIRequest -Method GET -Endpoint "/API/Accounts/$AccountID"
+        $autoMgmt = if ($account.secretManagement) { $account.secretManagement.automaticManagementEnabled } else { $null }
+
+        Write-Host ""
+        Write-Host "===== Current Account ($AccountID) =====" -ForegroundColor Cyan
+        Write-Host "  Name     : $($account.name)"
+        Write-Host "  Safe     : $($account.safeName)"
+        Write-Host "  Address  : $($account.address)"
+        Write-Host "  UserName : $($account.userName)"
+        Write-Host "  Auto CPM : $autoMgmt"
+        Write-Host ""
+        Write-Host "What would you like to update?" -ForegroundColor Yellow
+        Write-Host "1. Address"
+        Write-Host "2. UserName"
+        Write-Host "3. Account Name"
+        Write-Host "4. Automatic CPM Management (Enable/Disable)"
+        Write-Host "0. Cancel"
+
+        $choice = (Read-Host "Select option").Trim()
+        $patchOps = @()
+
+        switch ($choice) {
+            '1' {
+                $val = Read-Host "Enter new Address"
+                if ([string]::IsNullOrWhiteSpace($val)) { return }
+                $patchOps += @{ op = "replace"; path = "/address"; value = $val.Trim() }
+            }
+            '2' {
+                $val = Read-Host "Enter new UserName"
+                if ([string]::IsNullOrWhiteSpace($val)) { return }
+                $patchOps += @{ op = "replace"; path = "/userName"; value = $val.Trim() }
+            }
+            '3' {
+                $val = Read-Host "Enter new Account Name"
+                if ([string]::IsNullOrWhiteSpace($val)) { return }
+                $patchOps += @{ op = "replace"; path = "/name"; value = $val.Trim() }
+            }
+            '4' {
+                $toggle = (Read-Host "Enable Automatic CPM Management? (Y/N)").Trim()
+                $enabled = ($toggle -match '^[Yy]$')
+                $patchOps += @{ op = "replace"; path = "/secretManagement/automaticManagementEnabled"; value = $enabled }
+            }
+            default {
+                Write-Host "Cancelled." -ForegroundColor Yellow
+                return
+            }
+        }
+
+        $updated = Invoke-CACAPIRequest -Method PATCH -Endpoint "/API/Accounts/$AccountID" -Body $patchOps
+        Write-Host "Account '$AccountID' updated successfully." -ForegroundColor Green
+        Write-Log "Updated account $AccountID" "SUCCESS"
+        return $updated
+    }
+    catch {
+        Write-Log "Failed to update account $AccountID : $($_.Exception.Message)" "ERROR"
+        Write-Host "Error: $($_.Exception.Message)" -ForegroundColor Red
+    }
+}
+
+# ============================================================
 # EXPORT ALL FUNCTIONS
 # ============================================================
 Export-ModuleMember -Function `
@@ -1564,5 +1705,7 @@ Export-ModuleMember -Function `
     Invoke-CACBatchAccountDeletion, `
     Invoke-CACPSMConnect, `
     Invoke-CACBatchAccountOnboarding, `
-    New-CACAccountOnboardingTemplate
+    New-CACAccountOnboardingTemplate, `
+    Get-CACAccountPassword, `
+    Update-CACAccountProperties
 

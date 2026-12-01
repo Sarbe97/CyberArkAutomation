@@ -483,41 +483,8 @@ function Export-CACPlatform {
     Write-Log "Started Export-CACPlatform()" "DEBUG"
 
     try {
-        Write-Host ""
-        Write-Host "===== Export Platform Package =====" -ForegroundColor Cyan
-        Write-Host ""
-        Write-Host "Options:" -ForegroundColor Yellow
-        Write-Host "  1. Export single platform"
-        Write-Host "  2. Export from CSV (Column: PlatformID)"
-        Write-Host ""
-        
-        $mode = Read-Host "Select mode (1/2)"
-
-        $platformIds = @()
-
-        if ($mode -eq '1') {
-            $platformId = Read-Host "Enter Platform ID"
-            if (-not [string]::IsNullOrWhiteSpace($platformId)) {
-                $platformIds = @($platformId)
-            }
-        }
-        elseif ($mode -eq '2') {
-            $csvPath = Read-Host "Enter CSV Path"
-            if ([string]::IsNullOrWhiteSpace($csvPath) -or -not (Test-Path $csvPath)) {
-                Write-Host "File not found." -ForegroundColor Red
-                return
-            }
-            $csvData = Import-Csv $csvPath
-            $platformIds = $csvData | ForEach-Object { 
-                if ($_.PlatformID) { $_.PlatformID } elseif ($_.PlatformName) { $_.PlatformName } 
-            } | Where-Object { $_ }
-        }
-        else {
-            return
-        }
-
-        if ($platformIds.Count -eq 0) {
-            Write-Host "No platforms to export." -ForegroundColor Yellow
+        $platformIds = Read-CACListOrCsv -Title "Export Platform Package" -ManualPrompt "Enter Platform ID(s) (comma-separated)" -CsvHeader "PlatformID" -FallbackHeaders @("PlatformName")
+        if ($null -eq $platformIds -or $platformIds.Count -eq 0) {
             return
         }
 

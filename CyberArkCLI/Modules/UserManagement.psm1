@@ -25,11 +25,16 @@ function Invoke-CACBatchGroupCreation {
     # Mode selection
     Write-Host "Select Input Mode:" -ForegroundColor Cyan
     Write-Host "1. Manual Input (Single Group)"
-    Write-Host "2. CSV File (Batch)"
+    Write-Host "2. CSV File (Batch - Full path)"
+    Write-Host "T. Download Template CSV"
 
-    $mode = Read-Host "Mode (1/2)"
+    $mode = (Read-Host "Mode (1/2/T)").Trim()
 
-    if ($mode -eq '1') {
+    if ($mode -eq 'T' -or $mode -eq 't') {
+        New-CACGroupCreationTemplate
+        return
+    }
+    elseif ($mode -eq '1') {
         $groupName = Read-Host "Enter Group Name"
         if ([string]::IsNullOrWhiteSpace($groupName)) {
             Write-Warning "Group name cannot be empty."
@@ -793,6 +798,86 @@ function New-CACAddUsersToGroupTemplate {
 }
 
 
+function New-CACGroupCreationTemplate {
+    <#
+    .SYNOPSIS
+        Generates a CSV template for batch group creation.
+    #>
+    [CmdletBinding()]
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        $Path = Join-Path (Get-CACOutputDir) "GroupCreation_Template_$(Get-Date -Format 'yyyyMMdd_HHmmss').csv"
+    }
+
+    $rows = @(
+        [pscustomobject][ordered]@{ GroupName = "PAM-App-Admins"; Description = "Application Admins"; GroupMembers = "jsmith;adoe" },
+        [pscustomobject][ordered]@{ GroupName = "PAM-DB-Ops"; Description = "Database Operators"; GroupMembers = "" }
+    )
+
+    $rows | Export-Csv -Path $Path -NoTypeInformation -Encoding UTF8
+    Write-Host "Template created: $Path" -ForegroundColor Green
+    Write-Host "Tip: Separate multiple GroupMembers with semicolons (;)." -ForegroundColor Yellow
+    return $Path
+}
+
+function Set-CACUserStatus {
+    <#
+    .SYNOPSIS
+        Enable, disable, or unsuspend one or more CyberArk users (Manual or CSV).
+    #>
+    [CmdletBinding()]
+    param()
+
+    Write-Log "Started Set-CACUserStatus()" "DEBUG"
+
+    $userNames = Read-CACListOrCsv -Title "Enable / Disable / Unsuspend Users" -ManualPrompt "Enter Username(s) (comma-separated)" -CsvHeader "UserName" -FallbackHeaders @("Username")
+    if ($null -eq $userNames -or $userNames.Count -eq 0) {
+        return
+    }
+
+    Write-Host ""
+    Write-Host "Select Action:" -ForegroundColor Cyan
+    Write-Host "1. Enable User(s)"
+    Write-Host "2. Disable User(s)"
+    Write-Host "3. Unsuspend User(s)"
+    $action = (Read-Host "Select Action (1/2/3)").Trim()
+
+    if ($action -notin '1', '2', '3') {
+        Write-Host "Invalid selection." -ForegroundColor Red
+        return
+    }
+
+    foreach ($uname in $userNames) {
+        try {
+            $searchResp = Invoke-CACAPIRequest -Method GET -Endpoint "/API/Users?search=$([System.Web.HttpUtility]::UrlEncode($uname))"
+            $users = ConvertTo-CACResponseArray -Response $searchResp -PropertyName "Users"
+            $user = $users | Where-Object { $_.username -eq $uname } | Select-Object -First 1
+            if (-not $user) { $user = $users | Select-Object -First 1 }
+
+            if (-not $user) {
+                Write-Host "  [SKIP] User '$uname' not found." -ForegroundColor Yellow
+                continue
+            }
+
+            $body = switch ($action) {
+                '1' { @{ enableUser = $true } }
+                '2' { @{ enableUser = $false } }
+                '3' { @{ suspended = $false } }
+            }
+
+            Invoke-CACAPIRequest -Method PUT -Endpoint "/API/Users/$($user.id)" -Body $body | Out-Null
+            $label = switch ($action) { '1' { "Enabled" } '2' { "Disabled" } '3' { "Unsuspended" } }
+            Write-Host "  [OK] $label user '$($user.username)' (ID: $($user.id))" -ForegroundColor Green
+            Write-Log "$label user '$($user.username)' (ID: $($user.id))" "SUCCESS"
+        }
+        catch {
+            Write-Host "  [FAILED] '$uname': $($_.Exception.Message)" -ForegroundColor Red
+            Write-Log "Failed Set-CACUserStatus for '$uname': $($_.Exception.Message)" "ERROR"
+        }
+    }
+}
+
 # ============================================================
 # EXPORT
 # ============================================================
@@ -801,5 +886,7 @@ Export-ModuleMember -Function `
     Invoke-CACBatchAddUsersToGroup, `
     Invoke-CACGroupDeletion, `
     Reset-CACUserPassword, `
+    Set-CACUserStatus, `
+    New-CACGroupCreationTemplate, `
     New-CACAddUsersToGroupTemplate
 

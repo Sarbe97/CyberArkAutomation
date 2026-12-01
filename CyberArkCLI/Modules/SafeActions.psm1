@@ -1,7 +1,106 @@
 # =============================================================================
 # SafeActions.psm1
-# Description: Safe Operations - Create, Rename, and Member Management
+# Description: Safe Operations - Create, Rename, Migrate, and Member Management
 # =============================================================================
+
+$script:ValidSafePermissions = @(
+    "useAccounts", "retrieveAccounts", "listAccounts", "addAccounts",
+    "updateAccountContent", "updateAccountProperties",
+    "initiateCPMAccountManagementOperations", "specifyNextAccountContent",
+    "renameAccounts", "deleteAccounts", "unlockAccounts",
+    "manageSafe", "manageSafeMembers", "backupSafe",
+    "viewAuditLog", "viewSafeMembers", "accessWithoutConfirmation",
+    "createFolders", "deleteFolders", "moveAccountsAndFolders",
+    "requestsAuthorizationLevel1", "requestsAuthorizationLevel2"
+)
+
+function ConvertTo-CACPermissionMap {
+    <#
+    .SYNOPSIS
+        Converts a list of permission names into the 22-key boolean hashtable expected by CyberArk Safe Members API.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()]
+        [string[]]$PermissionNames = @()
+    )
+
+    $map = @{}
+    foreach ($p in $script:ValidSafePermissions) {
+        $map[$p] = $false
+    }
+    foreach ($p in $PermissionNames) {
+        if ([string]::IsNullOrWhiteSpace($p)) { continue }
+        $trimmed = $p.Trim()
+        $match = $script:ValidSafePermissions | Where-Object { $_ -ieq $trimmed } | Select-Object -First 1
+        if ($match) {
+            $map[$match] = $true
+        }
+    }
+    return $map
+}
+
+function Sync-CACDefaultSafeMembers {
+    <#
+    .SYNOPSIS
+        Adds or updates DefaultSafeMembers from config.json onto the target safe.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SafeName,
+
+        [Parameter(Mandatory = $true)]
+        $Config,
+
+        [string]$LogFile
+    )
+
+    $defaultSafeMembers = $Config.DefaultSafeMembers
+    $permissionSets = $Config.SafePermissionSets
+    if (-not $defaultSafeMembers) { return "" }
+
+    $syncLog = @()
+    foreach ($memberName in $defaultSafeMembers.PSObject.Properties.Name) {
+        try {
+            $memberConfig = $defaultSafeMembers.$memberName
+            $permSetKey = if ($memberConfig -is [string]) { $memberConfig } else { $memberConfig.PermissionKey }
+            $permSource = $permissionSets.$permSetKey
+            if (-not $permSource) { continue }
+
+            $permissions = ConvertTo-CACPermissionMap -PermissionNames @($permSource)
+            $memberSourceRaw = if ($memberConfig -is [string]) { "Vault" } elseif ($memberConfig.MemberSource) { $memberConfig.MemberSource } else { "Vault" }
+            $memberSource = if ($memberSourceRaw -ieq "Domain") {
+                if ($Config.LDAPDomain) { $Config.LDAPDomain } else { "Vault" }
+            }
+            else { $memberSourceRaw }
+
+            try {
+                $safeMemberBody = @{ memberName = $memberName; permissions = $permissions }
+                if (-not [string]::IsNullOrWhiteSpace($memberSource) -and $memberSource -ne "Vault") {
+                    $safeMemberBody["searchIn"] = $memberSource
+                }
+                if ($memberConfig -isnot [string] -and $memberConfig.MemberType) {
+                    $safeMemberBody["memberType"] = $memberConfig.MemberType
+                }
+                Invoke-CACAPIRequest -Method POST -Endpoint "/API/Safes/$([System.Web.HttpUtility]::UrlEncode($SafeName))/Members" -Body $safeMemberBody -LogLevelOnError "INFO" -ErrorAction Stop | Out-Null
+                $syncLog += "$memberName(Added)"
+            }
+            catch {
+                Invoke-CACAPIRequest -Method PUT -Endpoint "/API/Safes/$([System.Web.HttpUtility]::UrlEncode($SafeName))/Members/$([System.Web.HttpUtility]::UrlEncode($memberName))" -Body @{ permissions = $permissions } | Out-Null
+                $syncLog += "$memberName(Synced)"
+            }
+        }
+        catch {
+            $syncLog += "$memberName(Failed)"
+            if ($LogFile) {
+                Add-Content -Path $LogFile -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] [WARN] Default Member $memberName failed: $($_.Exception.Message)" -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    return ($syncLog -join "; ")
+}
 
 # =============================================================================
 # 1. BATCH SAFE CREATION
@@ -314,22 +413,7 @@ function Invoke-CACBatchSafeCreation {
         else { 
             $permissionSets.$($row.PermissionKey) 
         }
-
-        $validPerms = @("useAccounts", "retrieveAccounts", "listAccounts", "addAccounts",
-            "updateAccountContent", "updateAccountProperties", 
-            "initiateCPMAccountManagementOperations", "specifyNextAccountContent",
-            "renameAccounts", "deleteAccounts", "unlockAccounts",
-            "manageSafe", "manageSafeMembers", "backupSafe",
-            "viewAuditLog", "viewSafeMembers", "accessWithoutConfirmation",
-            "createFolders", "deleteFolders", "moveAccountsAndFolders",
-            "requestsAuthorizationLevel1", "requestsAuthorizationLevel2")
-        
-        $permissions = @{}
-        foreach ($p in $validPerms) { $permissions[$p] = $false }
-        foreach ($p in $permSource) {
-            $match = $validPerms | Where-Object { $_ -eq $p } | Select-Object -First 1
-            if ($match) { $permissions[$match] = $true }
-        }
+        $permissions = ConvertTo-CACPermissionMap -PermissionNames @($permSource)
 
         Log "Permissions: $(($permissions.Keys | Where-Object { $permissions[$_] }) -join ', ')" "DEBUG"
 
@@ -591,60 +675,7 @@ function Invoke-CACBatchSafeRename {
         # --- 2. SYNC DEFAULT MEMBERS ---
         if ($defaultSafeMembers) {
             Write-Host " -> Syncing Default Members..." -ForegroundColor Cyan
-            $syncLog = @()
-            foreach ($memberName in $defaultSafeMembers.PSObject.Properties.Name) {
-                try {
-                    $memberConfig = $defaultSafeMembers.$memberName
-                    
-                    # Handle both old format (string) and new format (object)
-                    if ($memberConfig -is [string]) {
-                        $permSetKey = $memberConfig
-                    }
-                    else {
-                        $permSetKey = $memberConfig.PermissionKey
-                    }
-                    
-                    $permSource = $permissionSets.$permSetKey
-                    if (-not $permSource) { continue }
-
-                    $permissions = @{}
-                    foreach ($p in $validPerms) { $permissions[$p] = $false }
-                    foreach ($p in $permSource) {
-                        $match = $validPerms | Where-Object { $_ -ieq $p } | Select-Object -First 1
-                        if ($match) { $permissions[$match] = $true }
-                    }
-
-                    # Resolve MemberSource from config (supports "Domain" keyword)
-                    $memberSourceRaw = if ($memberConfig -is [string]) { "Vault" } 
-                    elseif ($memberConfig.MemberSource) { $memberConfig.MemberSource } 
-                    else { "Vault" }
-                    $memberSource = if ($memberSourceRaw -ieq "Domain") {
-                        if ($config.LDAPDomain) { $config.LDAPDomain } else { "Vault" }
-                    }
-                    else { $memberSourceRaw }
-
-                    # Add or Update
-                    try {
-                        $safeMemberBody = @{ memberName = $memberName; permissions = $permissions }
-                        if (-not [string]::IsNullOrWhiteSpace($memberSource) -and $memberSource -ne "Vault") {
-                            $safeMemberBody["searchIn"] = $memberSource
-                        }
-                        Log "Adding default member $memberName (Source: $memberSource)" "DEBUG"
-                        Invoke-CACAPIRequest -Method POST -Endpoint "/API/Safes/$([System.Web.HttpUtility]::UrlEncode($newSafeName))/Members" -Body $safeMemberBody -LogLevelOnError "INFO" -ErrorAction Stop | Out-Null
-                        $syncLog += "$memberName(Added)"
-                    }
-                    catch {
-                        # If exists (409), Update
-                        Invoke-CACAPIRequest -Method PUT -Endpoint "/API/Safes/$([System.Web.HttpUtility]::UrlEncode($newSafeName))/Members/$([System.Web.HttpUtility]::UrlEncode($memberName))" -Body @{ permissions = $permissions } | Out-Null
-                        $syncLog += "$memberName(Synced)"
-                    }
-                }
-                catch {
-                    $syncLog += "$memberName(Failed)"
-                    Log "Default Member $memberName failed: $($_.Exception.Message)" "WARN"
-                }
-            }
-            $result.DefaultMembers = $syncLog -join "; "
+            $result.DefaultMembers = Sync-CACDefaultSafeMembers -SafeName $newSafeName -Config $config -LogFile $logFile
             Write-Host " [DONE]" -ForegroundColor Green
         }
 
@@ -725,9 +756,7 @@ function Invoke-CACBatchSafeRename {
                         Invoke-CACAPIRequest -Method POST -Endpoint "/API/UserGroups" -Body @{ groupName = $gp.New } | Out-Null
                         
                         # 2. Build Perms
-                        $newPerms = @{}
-                        foreach ($p in $validPerms) { $newPerms[$p] = $false }
-                        foreach ($p in $gp.Perms) { $newPerms[$p] = $true }
+                        $newPerms = ConvertTo-CACPermissionMap -PermissionNames @($gp.Perms)
 
                         # 3. Add to Safe
                         Invoke-CACAPIRequest -Method POST -Endpoint "/API/Safes/$([System.Web.HttpUtility]::UrlEncode($newSafeName))/Members" -Body @{ memberName = $gp.New; permissions = $newPerms } | Out-Null
@@ -915,13 +944,7 @@ function Invoke-CACBatchSafeMember {
         # 3. Add to Safe
         # Build Permissions
         $permSource = if ($row.Permissions) { $row.Permissions -split ";" } else { $permissionSets.$($row.PermissionKey) }
-        $validPerms = @("useAccounts", "retrieveAccounts", "listAccounts", "addAccounts", "updateAccountContent", "updateAccountProperties", "initiateCPMAccountManagementOperations", "specifyNextAccountContent", "renameAccounts", "deleteAccounts", "unlockAccounts", "manageSafe", "manageSafeMembers", "backupSafe", "viewAuditLog", "viewSafeMembers", "accessWithoutConfirmation", "createFolders", "deleteFolders", "moveAccountsAndFolders", "requestsAuthorizationLevel1", "requestsAuthorizationLevel2")
-        $permissions = @{}
-        foreach ($p in $validPerms) { $permissions[$p] = $false }
-        foreach ($p in $permSource) {
-            $match = $validPerms | Where-Object { $_ -eq $p.Trim() } | Select-Object -First 1
-            if ($match) { $permissions[$match] = $true }
-        }
+        $permissions = ConvertTo-CACPermissionMap -PermissionNames @($permSource)
 
         try {
             Write-Host " -> Adding to Safe..." -NoNewline
@@ -1474,7 +1497,7 @@ function Invoke-CACBatchSafeMemberDelete {
         Write-Host ""
         Write-Host "Select Input Method:" -ForegroundColor Cyan
         Write-Host "1. Manual Entry"
-        Write-Host "2. CSV File (File Picker or Path)"
+        Write-Host "2. CSV File (Enter full path)"
         Write-Host "T. Download Template CSV"
         
         $inputChoice = Read-Host "Enter option (1/2/T)"
@@ -1501,18 +1524,9 @@ function Invoke-CACBatchSafeMemberDelete {
         }
         elseif ($inputChoice -eq '2') {
             Write-Host ""
-            Write-Host "1. Enter CSV File Path manually"
-            Write-Host "2. Browse for CSV File (File Picker)"
-            $csvChoice = Read-Host "Enter choice (1/2)"
-            if ($csvChoice -eq '2') {
-                $CsvPath = Get-CACFilePath -Title "Select Safe Member Deletion CSV" -Filter "CSV Files (*.csv)|*.csv"
-            }
-            else {
-                $CsvPath = Read-Host "Enter CSV file path"
-            }
+            $CsvPath = Get-CACFilePath -Title "Enter Safe Member Deletion CSV Path" -Instruction "CSV Format: SafeName, MemberName"
 
-            if ([string]::IsNullOrWhiteSpace($CsvPath) -or -not (Test-Path $CsvPath)) {
-                Write-Host "File not found or not selected." -ForegroundColor Yellow
+            if ([string]::IsNullOrWhiteSpace($CsvPath)) {
                 return
             }
 
@@ -1720,6 +1734,267 @@ function Remove-CACSafeMember {
 }
 
 # =============================================================================
+# 6. BATCH SAFE MIGRATION (New Safe + KA_*_R/_RW Groups + Copied Group Members)
+# =============================================================================
+function New-CACSafeMigrationTemplate {
+    <#
+    .SYNOPSIS
+        Generates a CSV template for Safe Migration (cloning safe structure & PAM group members).
+    #>
+    [CmdletBinding()]
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        $Path = Join-Path (Get-CACOutputDir) "SafeMigration_Template_$(Get-Date -Format 'yyyyMMdd_HHmmss').csv"
+    }
+
+    $rows = @(
+        [pscustomobject][ordered]@{
+            OldSafeName               = "PROD-WIN-SERVERS"
+            NewSafeName               = "PROD-WIN-SERVERS-V2"
+            SafeDescription           = ""
+            ManagingCPM               = ""
+            NumberOfDaysRetention     = ""
+            NumberOfVersionsRetention = ""
+        }
+    )
+
+    $rows | Export-Csv -Path $Path -NoTypeInformation -Encoding UTF8
+    Write-Host "Template created: $Path" -ForegroundColor Green
+    Write-Host "Tip: Leave optional columns blank to inherit settings from OldSafeName." -ForegroundColor Yellow
+    return $Path
+}
+
+function Invoke-CACBatchSafeMigration {
+    <#
+    .SYNOPSIS
+        Creates a new safe, creates KA_<NewSafe>_R/_RW groups, copies members from
+        KA_<OldSafe>_R/_RW groups, and syncs DefaultSafeMembers. Accounts stay in OldSafe.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $false)]
+        [string]$CsvPath
+    )
+
+    $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
+    $outputDir = Get-CACOutputDir
+    $logFile = "$outputDir/SafeMigration_$timestamp.log"
+    $outputCsv = "$outputDir/SafeMigration_Result_$timestamp.csv"
+
+    function Log {
+        param($Msg, $Level = "INFO")
+        $entry = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] [$Level] $Msg"
+        Add-Content -Path $logFile -Value $entry -ErrorAction SilentlyContinue
+        if ($Level -eq "DEBUG") { Write-Verbose $entry }
+    }
+
+    Log "Started Invoke-CACBatchSafeMigration()" "DEBUG"
+    Write-Host "Log file: $logFile" -ForegroundColor Gray
+
+    if ([string]::IsNullOrWhiteSpace($CsvPath)) {
+        Write-Host ""
+        Write-Host "=== Migrate Safe (New Safe + Members) ===" -ForegroundColor Cyan
+        Write-Host "1. CSV File (Enter full path)"
+        Write-Host "T. Download Template CSV"
+
+        $choice = (Read-Host "Select option (1/T)").Trim()
+        if ($choice -eq 'T' -or $choice -eq 't') {
+            New-CACSafeMigrationTemplate
+            return
+        }
+        elseif ($choice -eq '1') {
+            $CsvPath = Get-CACFilePath -Title "Enter Safe Migration CSV Path" -Instruction "CSV Format: OldSafeName, NewSafeName (optional: SafeDescription, ManagingCPM, NumberOfDaysRetention, NumberOfVersionsRetention)"
+            if (-not $CsvPath) { return }
+        }
+        else {
+            Write-Host "Invalid selection." -ForegroundColor Red
+            return
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $CsvPath -PathType Leaf)) {
+        Write-Host "CSV file not found: $CsvPath" -ForegroundColor Red
+        return
+    }
+
+    $data = @(Import-Csv -LiteralPath $CsvPath)
+    if ($data.Count -eq 0) {
+        Write-Host "CSV file is empty." -ForegroundColor Yellow
+        return
+    }
+
+    $config = Get-CACConfig
+    $permissionSets = $config.SafePermissionSets
+    $defaultSafeMembers = $config.DefaultSafeMembers
+
+    $permsR = if ($permissionSets.SAFE_READ) { $permissionSets.SAFE_READ } else { @("useAccounts", "listAccounts", "retrieveAccounts", "viewAuditLog", "viewSafeMembers") }
+    $permsRW = if ($permissionSets.SAFE_READ_WRITE) { $permissionSets.SAFE_READ_WRITE } else { @("useAccounts", "listAccounts", "retrieveAccounts", "viewAuditLog", "viewSafeMembers", "addAccounts", "updateAccountContent", "updateAccountProperties", "deleteAccounts", "manageSafe") }
+
+    $results = [System.Collections.Generic.List[object]]::new()
+    $rowNum = 0
+
+    foreach ($row in $data) {
+        $rowNum++
+        $oldSafeName = if ($row.OldSafeName) { $row.OldSafeName.Trim() } else { "" }
+        $newSafeName = if ($row.NewSafeName) { $row.NewSafeName.Trim() } else { "" }
+
+        $res = [ordered]@{
+            OldSafeName    = $oldSafeName
+            NewSafeName    = $newSafeName
+            SafeStatus     = "Unknown"
+            DefaultMembers = ""
+            GroupStatus    = ""
+            OverallStatus  = "FAILED"
+            Message        = ""
+        }
+
+        if ([string]::IsNullOrWhiteSpace($oldSafeName) -or [string]::IsNullOrWhiteSpace($newSafeName)) {
+            $res.Message = "OldSafeName and NewSafeName are required"
+            [void]$results.Add([pscustomobject]$res)
+            continue
+        }
+
+        Write-Host "[$rowNum/$($data.Count)] Migrating '$oldSafeName' -> '$newSafeName'" -ForegroundColor Cyan
+
+        # 1. Verify Old Safe exists & New Safe does not
+        $oldSafe = $null
+        try {
+            $oldSafe = Invoke-CACAPIRequest -Method GET -Endpoint "/API/Safes/$([System.Web.HttpUtility]::UrlEncode($oldSafeName))" -ErrorAction SilentlyContinue -LogLevelOnError "DEBUG"
+        }
+        catch { }
+        if (-not $oldSafe) {
+            $res.SafeStatus = "OldSafeNotFound"
+            $res.Message = "Source safe '$oldSafeName' not found"
+            Write-Host "  [FAILED] Source safe not found." -ForegroundColor Red
+            [void]$results.Add([pscustomobject]$res)
+            continue
+        }
+
+        $existingNew = $null
+        try {
+            $existingNew = Invoke-CACAPIRequest -Method GET -Endpoint "/API/Safes/$([System.Web.HttpUtility]::UrlEncode($newSafeName))" -ErrorAction SilentlyContinue -LogLevelOnError "DEBUG"
+        }
+        catch { }
+        if ($existingNew) {
+            $res.SafeStatus = "TargetAlreadyExists"
+            $res.Message = "Target safe '$newSafeName' already exists"
+            Write-Host "  [SKIP] Target safe already exists." -ForegroundColor Yellow
+            [void]$results.Add([pscustomobject]$res)
+            continue
+        }
+
+        # 2. Create New Safe inheriting settings from Old Safe (with optional CSV overrides)
+        try {
+            $safeBody = @{
+                safeName    = $newSafeName
+                description = if (-not [string]::IsNullOrWhiteSpace($row.SafeDescription)) { $row.SafeDescription.Trim() } elseif ($oldSafe.description) { $oldSafe.description } else { "" }
+                managingCPM = if (-not [string]::IsNullOrWhiteSpace($row.ManagingCPM)) { $row.ManagingCPM.Trim() } elseif ($oldSafe.managingCPM) { $oldSafe.managingCPM } else { "PasswordManager" }
+                olacEnabled = [bool]$oldSafe.olacEnabled
+                location    = if ($oldSafe.location) { $oldSafe.location } else { "\" }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($row.NumberOfDaysRetention)) {
+                $safeBody["numberOfDaysRetention"] = [int]$row.NumberOfDaysRetention
+            }
+            elseif ($null -ne $oldSafe.numberOfDaysRetention) {
+                $safeBody["numberOfDaysRetention"] = [int]$oldSafe.numberOfDaysRetention
+            }
+            if (-not [string]::IsNullOrWhiteSpace($row.NumberOfVersionsRetention)) {
+                $safeBody["numberOfVersionsRetention"] = [int]$row.NumberOfVersionsRetention
+            }
+            elseif ($null -ne $oldSafe.numberOfVersionsRetention) {
+                $safeBody["numberOfVersionsRetention"] = [int]$oldSafe.numberOfVersionsRetention
+            }
+
+            Invoke-CACAPIRequest -Method POST -Endpoint "/API/Safes" -Body $safeBody | Out-Null
+            $res.SafeStatus = "Created"
+            Write-Host "  -> New safe '$newSafeName' created." -ForegroundColor Green
+        }
+        catch {
+            $res.SafeStatus = "CreateFailed"
+            $res.Message = $_.Exception.Message
+            Write-Host "  [FAILED] Creating new safe: $($_.Exception.Message)" -ForegroundColor Red
+            [void]$results.Add([pscustomobject]$res)
+            continue
+        }
+
+        # 3. Sync DefaultSafeMembers from config.json
+        if ($defaultSafeMembers) {
+            $res.DefaultMembers = Sync-CACDefaultSafeMembers -SafeName $newSafeName -Config $config -LogFile $logFile
+        }
+
+        # 4. Create KA_<NewSafe>_R / _RW groups, add to NewSafe, and copy members from KA_<OldSafe>_R / _RW
+        $groupPatterns = @(
+            @{ Old = "KA_${oldSafeName}_R"; New = "KA_${newSafeName}_R"; Perms = $permsR },
+            @{ Old = "KA_${oldSafeName}_RW"; New = "KA_${newSafeName}_RW"; Perms = $permsRW }
+        )
+
+        $groupLog = @()
+        foreach ($gp in $groupPatterns) {
+            try {
+                # Create or find target group
+                $newGroupId = $null
+                $searchNew = Invoke-CACAPIRequest -Method GET -Endpoint "/API/UserGroups?search=$([System.Web.HttpUtility]::UrlEncode($gp.New))"
+                $existingGrp = $searchNew.value | Where-Object { $_.groupName -eq $gp.New } | Select-Object -First 1
+                if ($existingGrp) {
+                    $newGroupId = $existingGrp.id
+                }
+                else {
+                    $createdGrp = Invoke-CACAPIRequest -Method POST -Endpoint "/API/UserGroups" -Body @{ groupName = $gp.New; groupType = "Vault" }
+                    $newGroupId = $createdGrp.id
+                }
+
+                # Add group to NewSafe
+                $grpPerms = ConvertTo-CACPermissionMap -PermissionNames @($gp.Perms)
+                try {
+                    Invoke-CACAPIRequest -Method POST -Endpoint "/API/Safes/$([System.Web.HttpUtility]::UrlEncode($newSafeName))/Members" -Body @{ memberName = $gp.New; memberType = "Group"; permissions = $grpPerms } -LogLevelOnError "INFO" | Out-Null
+                }
+                catch {
+                    Log "Group $($gp.New) add to safe warning: $($_.Exception.Message)" "WARN"
+                }
+
+                # Fetch members from Old group and copy into New group
+                $copiedCount = 0
+                $searchOld = Invoke-CACAPIRequest -Method GET -Endpoint "/API/UserGroups?search=$([System.Web.HttpUtility]::UrlEncode($gp.Old))&includeMembers=true"
+                $oldGrp = $searchOld.value | Where-Object { $_.groupName -eq $gp.Old } | Select-Object -First 1
+                if ($oldGrp -and $oldGrp.members -and $newGroupId) {
+                    foreach ($m in $oldGrp.members) {
+                        $mId = if ($m.username) { $m.username } elseif ($m.memberId) { $m.memberId } elseif ($m.id) { $m.id } else { $null }
+                        if (-not $mId) { continue }
+                        try {
+                            Invoke-CACAPIRequest -Method POST -Endpoint "/API/UserGroups/$newGroupId/Members" -Body @{ memberId = $mId; memberType = "Vault" } -LogLevelOnError "INFO" | Out-Null
+                            $copiedCount++
+                        }
+                        catch {
+                            Log "Failed copying member '$mId' to '$($gp.New)': $($_.Exception.Message)" "WARN"
+                        }
+                    }
+                    $groupLog += "$($gp.New)(Copied:$copiedCount)"
+                    Write-Host "  -> Group '$($gp.New)' ready ($copiedCount member(s) copied from '$($gp.Old)')." -ForegroundColor Green
+                }
+                else {
+                    $groupLog += "$($gp.New)(OldGroupMissingOrEmpty)"
+                    Write-Host "  -> Group '$($gp.New)' created (source '$($gp.Old)' missing or empty)." -ForegroundColor Yellow
+                }
+            }
+            catch {
+                $groupLog += "$($gp.New)(Failed)"
+                Write-Host "  [WARN] Group '$($gp.New)' error: $($_.Exception.Message)" -ForegroundColor Red
+            }
+        }
+
+        $res.GroupStatus = $groupLog -join "; "
+        $res.OverallStatus = "SUCCESS"
+        [void]$results.Add([pscustomobject]$res)
+    }
+
+    $results | Export-Csv -Path $outputCsv -NoTypeInformation -Force -Encoding UTF8
+    Write-Host ""
+    Write-Host "Safe Migration Complete. Results: $outputCsv" -ForegroundColor Green
+    Write-Host "Log file: $logFile" -ForegroundColor Gray
+}
+
+# =============================================================================
 # EXPORT
 # =============================================================================
 Export-ModuleMember -Function `
@@ -1728,9 +2003,11 @@ Export-ModuleMember -Function `
     Invoke-CACBatchSafeMember, `
     Invoke-CACBatchSafeDelete, `
     Invoke-CACBatchSafeMemberDelete, `
+    Invoke-CACBatchSafeMigration, `
     New-CACSafeCreationTemplate, `
     New-CACSafeRenameTemplate, `
     New-CACSafeMemberTemplate, `
     New-CACSafeMemberDeleteTemplate, `
     New-CACSafeDeleteTemplate, `
+    New-CACSafeMigrationTemplate, `
     Remove-CACSafeMember

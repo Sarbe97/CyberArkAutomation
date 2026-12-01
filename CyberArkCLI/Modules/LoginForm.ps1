@@ -3,13 +3,22 @@
 # DESCRIPTION: Windows Forms login dialog for standard authentication
 # ============================================================================
 
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
+$script:UseWinForms = $false
+if ($IsWindows -or $PSVersionTable.PSVersion.Major -lt 6) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $script:UseWinForms = $true
+    }
+    catch {
+        $script:UseWinForms = $false
+    }
+}
 
 function Show-CACLoginForm {
     <#
     .SYNOPSIS
-        Shows a Windows Forms login dialog for standard CyberArk authentication.
+        Shows a Windows Forms login dialog on Windows, or terminal prompts on macOS/Linux.
     .OUTPUTS
         PSCustomObject with Url, Username, Password or $null if cancelled.
     #>
@@ -17,6 +26,28 @@ function Show-CACLoginForm {
     param(
         [string]$PVWAURL = ""
     )
+
+    if (-not $script:UseWinForms) {
+        Write-Host ""
+        Write-Host "===== CyberArk Login =====" -ForegroundColor Cyan
+        $urlPrompt = if ($PVWAURL) { "PVWA URL [$PVWAURL]" } else { "PVWA URL" }
+        $urlInput = Read-Host $urlPrompt
+        $finalUrl = if ([string]::IsNullOrWhiteSpace($urlInput)) { $PVWAURL } else { $urlInput.Trim() }
+
+        $username = Read-Host "Username"
+        if ([string]::IsNullOrWhiteSpace($username)) {
+            return $null
+        }
+
+        $secPass = Read-Host "Password" -AsSecureString
+        $password = [System.Net.NetworkCredential]::new("", $secPass).Password
+
+        return [PSCustomObject]@{
+            Url      = $finalUrl.Trim()
+            Username = $username.Trim()
+            Password = $password
+        }
+    }
 
     # Create form
     $form = New-Object System.Windows.Forms.Form

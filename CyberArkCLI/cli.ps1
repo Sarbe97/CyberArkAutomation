@@ -187,14 +187,12 @@ function Show-MainMenu {
         Write-Host "--- MAIN MENU ---" -ForegroundColor Yellow
         Write-Host "1. Session Info"
         Write-Host "2. System Health"
-        Write-Host "3. User Operations"
-        Write-Host "4. User & Group Management"
-        Write-Host "5. Account Operations"
-        Write-Host "6. Safe Operations"
-        Write-Host "7. Safe Bulk Activities"
-        Write-Host "8. Platform Management"
-        Write-Host "9. Discovery & Onboarding"
-        Write-Host "10. Application Management"
+        Write-Host "3. User & Group Management"
+        Write-Host "4. Account Management"
+        Write-Host "5. Safe Management"
+        Write-Host "6. Platform Management"
+        Write-Host "7. Discovery & Onboarding"
+        Write-Host "8. Application Management"
         Write-Host "R. Reload Modules (Dev Only)" -ForegroundColor DarkGray
         Write-Host "0. Exit"
 
@@ -203,14 +201,12 @@ function Show-MainMenu {
         switch ($choice) {
             '1' { Show-CACSessionDetails; Pause }
             '2' { Get-CACSystemHealth; Pause }
-            '3' { Show-UserMenu }
-            '4' { Show-UserManagementMenu }
-            '5' { Show-AccountMenu }
-            '6' { Show-SafeMenu }
-            '7' { Show-SafeActivitiesMenu }
-            '8' { Show-PlatformMenu }
-            '9' { Show-DiscoveryMenu }
-            '10' { Show-ApplicationMenu }
+            '3' { Show-UserManagementMenu }
+            '4' { Show-AccountMenu }
+            '5' { Show-SafeMenu }
+            '6' { Show-PlatformMenu }
+            '7' { Show-DiscoveryMenu }
+            '8' { Show-ApplicationMenu }
 
             'R' { 
                 Reload-CACModules
@@ -246,20 +242,21 @@ function Show-AccountMenu {
         Show-CACSessionHeader
         Write-Host "============================================="
         Write-Host ""
-        Write-Host "--- ACCOUNT MENU ---" -ForegroundColor Yellow
-        Write-Host "1. Search Accounts (Keyword or Safe)"
+        Write-Host "--- ACCOUNT MANAGEMENT ---" -ForegroundColor Yellow
+        Write-Host "1. Search Accounts"
         Write-Host "2. Get Failed Accounts (PolicyFailures)"
         Write-Host "3. Get Account Details by ID"
         Write-Host "4. View Account Activity by ID"
-        Write-Host "5. Reconcile Account"
-        Write-Host "6. Change Password (CPM)"
-        Write-Host "7. Verify Password (CPM)"
-        Write-Host "8. Add New Account"
-        Write-Host "9. Delete Account"
-        Write-Host "10. Batch Delete Accounts"
-        Write-Host "11. Connect via PSM"
-        Write-Host "12. Batch Onboard Accounts (CSV)"
-        Write-Host "13. Secondary Account Onboarding (with Email)"
+        Write-Host "5. Retrieve Account Password by ID"
+        Write-Host "6. Reconcile Accounts"
+        Write-Host "7. Change Password (CPM)"
+        Write-Host "8. Verify Password (CPM)"
+        Write-Host "9. Add New Account"
+        Write-Host "10. Update Account Properties / Toggle CPM"
+        Write-Host "11. Delete Accounts"
+        Write-Host "12. Connect via PSM"
+        Write-Host "13. Batch Onboard Accounts"
+        Write-Host "14. Secondary Account Onboarding (with Email)"
         Write-Host "0. Back"
         Write-Host "===================================="
 
@@ -270,15 +267,16 @@ function Show-AccountMenu {
             '2' { Get-CACAccounts -FailedAccounts; Pause }
             '3' { Get-CACAccountById; Pause }
             '4' { Get-CACAccountActivity; Pause }
-            '5' { Invoke-CACAccountReconcile; Pause }
-            '6' { Invoke-CACAccountChange; Pause }
-            '7' { Invoke-CACAccountVerify; Pause }
-            '8' { New-CACAccount; Pause }
-            '9' { Remove-CACAccount; Pause }
-            '10' { Invoke-CACBatchAccountDeletion; Pause }
-            '11' { Invoke-CACPSMConnect; Pause }
-            '12' { Invoke-CACBatchAccountOnboarding; Pause }
-            '13' { Invoke-CACSecondaryAccountOnboarding; Pause }
+            '5' { Get-CACAccountPassword; Pause }
+            '6' { Invoke-CACAccountReconcile; Pause }
+            '7' { Invoke-CACAccountChange; Pause }
+            '8' { Invoke-CACAccountVerify; Pause }
+            '9' { New-CACAccount; Pause }
+            '10' { Update-CACAccountProperties; Pause }
+            '11' { Invoke-CACBatchAccountDeletion; Pause }
+            '12' { Invoke-CACPSMConnect; Pause }
+            '13' { Invoke-CACBatchAccountOnboarding; Pause }
+            '14' { Invoke-CACSecondaryAccountOnboarding; Pause }
             '0' { return }
 
             default {
@@ -292,21 +290,28 @@ function Show-AccountMenu {
 
 
 # ============================================================
-# USER OPERATIONS MENU
+# USER & GROUP MANAGEMENT MENU
 # ============================================================
-function Show-UserMenu {
+function Show-UserManagementMenu {
     while ($true) {
         Clear-Host
         Write-Host "=============== CyberArk CLI ===============" -ForegroundColor Cyan
         Show-CACSessionHeader
         Write-Host "============================================="
         Write-Host ""
-        Write-Host "--- USER OPERATIONS ---" -ForegroundColor Yellow
+        Write-Host "--- USER & GROUP LOOKUPS ---" -ForegroundColor Yellow
         Write-Host "1. Refresh User Cache"
         Write-Host "2. Lookup User (from Cache)"
         Write-Host "3. Get All Groups (Vault + LDAP)"
-        Write-Host "4. Get Members of a Group"
-        Write-Host "5. Get Groups of a User"
+        Write-Host "4. Get Members of Group(s)"
+        Write-Host "5. Get Groups of User(s)"
+        Write-Host ""
+        Write-Host "--- USER & GROUP ACTIONS ---" -ForegroundColor Yellow
+        Write-Host "6. Create Groups"
+        Write-Host "7. Add Users to Group"
+        Write-Host "8. Delete Groups"
+        Write-Host "9. Reset User Password"
+        Write-Host "10. Enable / Disable / Unsuspend User"
         Write-Host "0. Back"
 
         $choice = Read-Host "Enter Choice"
@@ -317,6 +322,11 @@ function Show-UserMenu {
             '3' { Get-CACAllGroups; Pause }
             '4' { Invoke-CACGroupMembersLookup; Pause }
             '5' { Get-CACGroupsOfUser; Pause }
+            '6' { Invoke-CACBatchGroupCreation; Pause }
+            '7' { Invoke-CACBatchAddUsersToGroup; Pause }
+            '8' { Invoke-CACGroupDeletion; Pause }
+            '9' { Reset-CACUserPassword; Pause }
+            '10' { Set-CACUserStatus; Pause }
             '0' { return }
 
             default {
@@ -328,41 +338,7 @@ function Show-UserMenu {
 }
 
 # ============================================================
-# GROUP & USER MANAGEMENT MENU
-# ============================================================
-function Show-UserManagementMenu {
-    while ($true) {
-        Clear-Host
-        Write-Host "=============== CyberArk CLI ===============" -ForegroundColor Cyan
-        Show-CACSessionHeader
-        Write-Host "============================================="
-        Write-Host ""
-        Write-Host "--- GROUP & USER MANAGEMENT ---" -ForegroundColor Yellow
-        Write-Host "1. Create Groups (Manual or CSV)"
-        Write-Host "2. Add Users to Group (Manual or CSV)"
-        Write-Host "3. Delete Groups (Manual or CSV)"
-        Write-Host "4. Reset User Password"
-        Write-Host "0. Back"
-
-        $choice = Read-Host "Enter Choice"
-
-        switch ($choice) {
-            '1' { Invoke-CACBatchGroupCreation; Pause }
-            '2' { Invoke-CACBatchAddUsersToGroup; Pause }
-            '3' { Invoke-CACGroupDeletion; Pause }
-            '4' { Reset-CACUserPassword; Pause }
-            '0' { return }
-
-            default {
-                Write-Host "Invalid option." -ForegroundColor Yellow
-                Start-Sleep 1
-            }
-        }
-    }
-}
-
-# ============================================================
-# SAFE OPERATIONS MENU
+# SAFE MANAGEMENT MENU
 # ============================================================
 function Show-SafeMenu {
     while ($true) {
@@ -371,67 +347,34 @@ function Show-SafeMenu {
         Show-CACSessionHeader
         Write-Host "============================================="
         Write-Host ""
-        Write-Host "--- SAFE OPERATIONS ---" -ForegroundColor Yellow
-        Write-Host "1. Export All Safes to CSV"
-        Write-Host "2. Safe Account Counts"
-        Write-Host "3. Consolidated Safe Report"
-        Write-Host "0. Back"
-
-        $choice = Read-Host "Enter Choice"
-
-        switch ($choice) {
-            '1' { Export-CACAllSafes; Pause }
-            '2' { Export-CACSafeAccountCounts; Pause }
-            '3' { Export-CACConsolidatedReport; Pause }
-            '0' { return }
-
-            default {
-                Write-Host "Invalid option." -ForegroundColor Yellow
-                Start-Sleep 1
-            }
-        }
-    }
-}
-
-
-
-# ============================================================
-# SAFE BULK ACTIVITIES MENU
-# ============================================================
-function Show-SafeActivitiesMenu {
-    while ($true) {
-        Clear-Host
-        Write-Host "=============== CyberArk CLI ===============" -ForegroundColor Cyan
-        Show-CACSessionHeader
-        Write-Host "============================================="
+        Write-Host "--- SAFE REPORTS & VIEW ---" -ForegroundColor Yellow
+        Write-Host "1. View Safe Details & Members"
+        Write-Host "2. Export All Safes"
+        Write-Host "3. Safe Account Counts"
+        Write-Host "4. Consolidated Safe Report"
         Write-Host ""
-        Write-Host "--- SAFE BULK ACTIVITIES ---" -ForegroundColor Yellow
-        Write-Host "1. Create Safes (from CSV)"
-        Write-Host "2. Rename Safes (from CSV)"
-        Write-Host "3. Manage Safe Members (from CSV)"
-        Write-Host "4. Remove Safe Members (Manual or CSV)"
-        Write-Host "5. Delete Safes (Batch)"
-        Write-Host "---" -ForegroundColor DarkGray
-        Write-Host "6. Download 'Create Safe' Template"
-        Write-Host "7. Download 'Rename Safe' Template"
-        Write-Host "8. Download 'Safe Member' Template"
-        Write-Host "9. Download 'Remove Safe Member' Template"
-        Write-Host "10. Download 'Delete Safe' Template"
+        Write-Host "--- SAFE BULK ACTIONS ---" -ForegroundColor Yellow
+        Write-Host "5. Create Safes"
+        Write-Host "6. Rename Safes"
+        Write-Host "7. Migrate Safe (New Safe + Members)"
+        Write-Host "8. Manage Safe Members"
+        Write-Host "9. Remove Safe Members"
+        Write-Host "10. Delete Safes"
         Write-Host "0. Back"
 
         $choice = Read-Host "Enter Choice"
 
         switch ($choice) {
-            '1' { Invoke-CACBatchSafeCreation; Pause }
-            '2' { Invoke-CACBatchSafeRename; Pause }
-            '3' { Invoke-CACBatchSafeMember; Pause }
-            '4' { Invoke-CACBatchSafeMemberDelete; Pause }
-            '5' { Invoke-CACBatchSafeDelete; Pause }
-            '6' { New-CACSafeCreationTemplate; Pause }
-            '7' { New-CACSafeRenameTemplate; Pause }
-            '8' { New-CACSafeMemberTemplate; Pause }
-            '9' { New-CACSafeMemberDeleteTemplate; Pause }
-            '10' { New-CACSafeDeleteTemplate; Pause }
+            '1' { Show-CACSafeDetails; Pause }
+            '2' { Export-CACAllSafes; Pause }
+            '3' { Export-CACSafeAccountCounts; Pause }
+            '4' { Export-CACConsolidatedReport; Pause }
+            '5' { Invoke-CACBatchSafeCreation; Pause }
+            '6' { Invoke-CACBatchSafeRename; Pause }
+            '7' { Invoke-CACBatchSafeMigration; Pause }
+            '8' { Invoke-CACBatchSafeMember; Pause }
+            '9' { Invoke-CACBatchSafeMemberDelete; Pause }
+            '10' { Invoke-CACBatchSafeDelete; Pause }
             '0' { return }
 
             default {
@@ -485,8 +428,8 @@ function Show-PlatformMenu {
         Write-Host "============================================="
         Write-Host ""
         Write-Host "--- PLATFORM MANAGEMENT ---" -ForegroundColor Yellow
-        Write-Host "1. View All Platforms (with full details)"
-        Write-Host "2. Export Platform Package (ZIP)"
+        Write-Host "1. View All Platforms"
+        Write-Host "2. Export Platform Packages (ZIP)"
         Write-Host "0. Back"
 
         $choice = Read-Host "Enter Choice"

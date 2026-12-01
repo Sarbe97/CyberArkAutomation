@@ -347,66 +347,70 @@ function Get-CACGroupsOfUser {
     Write-Log "Started Get-CACUserGroups()" "DEBUG"
 
     try {
-        # Prompt for username
-        $userName = Read-Host "Enter Username"
-        if ([string]::IsNullOrWhiteSpace($userName)) {
-            Write-Host "Username cannot be empty." -ForegroundColor Yellow
+        $userNames = Read-CACListOrCsv -Title "Get Groups of User" -ManualPrompt "Enter Username(s) (comma-separated)" -CsvHeader "UserName" -FallbackHeaders @("Username")
+        if ($null -eq $userNames -or $userNames.Count -eq 0) {
             return
         }
 
-        Write-Host "Searching for user: $userName..." -ForegroundColor Cyan
+        $allGroupResults = [System.Collections.Generic.List[object]]::new()
 
-        # First, search for the user to get their ID
-        $searchEndpoint = "/API/Users?search=$([System.Web.HttpUtility]::UrlEncode($userName))"
-        $searchResponse = Invoke-CACAPIRequest -Method GET -Endpoint $searchEndpoint
+        foreach ($userName in $userNames) {
+            Write-Host "Searching for user: $userName..." -ForegroundColor Cyan
 
-        $users = ConvertTo-CACResponseArray -Response $searchResponse -PropertyName "Users"
-        
-        if (-not $users -or $users.Count -eq 0) {
-            Write-Host "User '$userName' not found." -ForegroundColor Yellow
-            return
-        }
+            # First, search for the user to get their ID
+            $searchEndpoint = "/API/Users?search=$([System.Web.HttpUtility]::UrlEncode($userName))"
+            $searchResponse = Invoke-CACAPIRequest -Method GET -Endpoint $searchEndpoint
 
-        # Find exact match or first result
-        $user = $users | Where-Object { $_.username -eq $userName } | Select-Object -First 1
-        if (-not $user) {
-            $user = $users | Select-Object -First 1
-            Write-Host "Exact match not found. Using closest match: $($user.username)" -ForegroundColor Yellow
-        }
-
-        Write-Host "Found user: $($user.username) (ID: $($user.id))" -ForegroundColor Green
-
-        # Get full user details including group memberships
-        $detailsEndpoint = "/API/Users/$($user.id)"
-        $userDetails = Invoke-CACAPIRequest -Method GET -Endpoint $detailsEndpoint
-
-        # Extract group memberships
-        $groups = $userDetails.groupsMembership
-
-        if (-not $groups -or $groups.Count -eq 0) {
-            Write-Host ""
-            Write-Host "User '$($user.username)' is not a member of any groups." -ForegroundColor Yellow
-            return
-        }
-
-        # Display results
-        Write-Host ""
-        Write-Host "===== Groups for User: $($user.username) =====" -ForegroundColor Cyan
-        Write-Host "Total Groups: $($groups.Count)"
-        Write-Host ""
-
-        # Format and display
-        $groupList = $groups | ForEach-Object {
-            [PSCustomObject]@{
-                GroupID   = $_.groupID
-                GroupName = $_.groupName
+            $users = ConvertTo-CACResponseArray -Response $searchResponse -PropertyName "Users"
+            
+            if (-not $users -or $users.Count -eq 0) {
+                Write-Host "User '$userName' not found." -ForegroundColor Yellow
+                continue
             }
+
+            # Find exact match or first result
+            $user = $users | Where-Object { $_.username -eq $userName } | Select-Object -First 1
+            if (-not $user) {
+                $user = $users | Select-Object -First 1
+                Write-Host "Exact match not found. Using closest match: $($user.username)" -ForegroundColor Yellow
+            }
+
+            Write-Host "Found user: $($user.username) (ID: $($user.id))" -ForegroundColor Green
+
+            # Get full user details including group memberships
+            $detailsEndpoint = "/API/Users/$($user.id)"
+            $userDetails = Invoke-CACAPIRequest -Method GET -Endpoint $detailsEndpoint
+
+            # Extract group memberships
+            $groups = $userDetails.groupsMembership
+
+            if (-not $groups -or $groups.Count -eq 0) {
+                Write-Host "User '$($user.username)' is not a member of any groups." -ForegroundColor Yellow
+                continue
+            }
+
+            foreach ($g in $groups) {
+                $allGroupResults.Add([PSCustomObject]@{
+                    UserName  = $user.username
+                    GroupID   = $g.groupID
+                    GroupName = $g.groupName
+                })
+            }
+
+            Write-Log "Retrieved $($groups.Count) groups for user $($user.username)" "INFO"
         }
 
-        $groupList | Format-Table -AutoSize
+        if ($allGroupResults.Count -eq 0) {
+            Write-Host "No group memberships found." -ForegroundColor Yellow
+            return
+        }
 
-        Write-Log "Retrieved $($groups.Count) groups for user $($user.username)" "INFO"
-        return $groupList
+        Write-Host ""
+        Write-Host "===== Group Memberships =====" -ForegroundColor Cyan
+        Write-Host "Total Entries: $($allGroupResults.Count)"
+        Write-Host ""
+        $allGroupResults | Format-Table -AutoSize
+        return $allGroupResults
     }
     catch {
         Write-Log "Error in Get-CACUserGroups(): $($_.Exception.Message)" "ERROR"
@@ -597,13 +601,10 @@ function Invoke-CACGroupMembersLookup {
     [CmdletBinding()]
     param()
 
-    $groupInput = Read-Host "Enter Group Name(s) (comma-separated)"
-    if ([string]::IsNullOrWhiteSpace($groupInput)) {
-        Write-Host "Group name(s) cannot be empty." -ForegroundColor Yellow
+    $groupNames = Read-CACListOrCsv -Title "Group Members Lookup" -ManualPrompt "Enter Group Name(s) (comma-separated)" -CsvHeader "GroupName"
+    if ($null -eq $groupNames -or $groupNames.Count -eq 0) {
         return
     }
-
-    $groupNames = $groupInput -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' }
     $allMembers = [System.Collections.Generic.List[object]]::new()
 
     foreach ($groupName in $groupNames) {

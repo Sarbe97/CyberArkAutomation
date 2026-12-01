@@ -661,7 +661,11 @@ $btnRDP.Add_Click({
                     Write-RDPLog "Username: $username"
                     
                     $rdpFile = Join-Path $env:TEMP "ServerNavigator_$hostName.rdp"
-                    "full address:s:$hostName`nusername:s:$username" | Set-Content $rdpFile -Encoding ASCII
+                    @(
+                        "full address:s:$hostName",
+                        "username:s:$username",
+                        "redirectclipboard:i:1"
+                    ) | Set-Content $rdpFile -Encoding ASCII
 
                     Write-RDPLog "Launching mstsc.exe with RDP file..."
                     Start-Process mstsc.exe -ArgumentList "`"$rdpFile`""

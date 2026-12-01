@@ -113,9 +113,15 @@ function Start-PingCheck {
         else {
             $script:ServerStatus[$srvName] = "Offline"
         }
-        if ($script:lstServers) {
-            $script:lstServers.Invalidate()
+        if ($script:lstServers -and -not $script:lstServers.IsDisposed) {
+            if ($script:lstServers.InvokeRequired) {
+                $script:lstServers.BeginInvoke([Action]{ $script:lstServers.Invalidate() }) | Out-Null
+            }
+            else {
+                $script:lstServers.Invalidate()
+            }
         }
+        if ($event.Sender) { $event.Sender.Dispose() }
         Unregister-Event -SourceIdentifier $event.SubscriptionId -ErrorAction SilentlyContinue
     } -MessageData $ServerName | Out-Null
     
@@ -987,9 +993,47 @@ $form.Controls.Add($statusPanel)
 
 $script:lblStatus = New-Object System.Windows.Forms.Label
 $script:lblStatus.Location = New-Object System.Drawing.Point(10, 6)
-$script:lblStatus.Size = New-Object System.Drawing.Size(660, 18)
+$script:lblStatus.Size = New-Object System.Drawing.Size(490, 18)
 $script:lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(55, 71, 79)
 $statusPanel.Controls.Add($script:lblStatus)
+
+$btnRDP = New-Object System.Windows.Forms.Button
+$btnRDP.Text = "RDP"
+$btnRDP.Location = New-Object System.Drawing.Point(510, 3)
+$btnRDP.Size = New-Object System.Drawing.Size(65, 24)
+$btnRDP.FlatStyle = "Flat"
+$btnRDP.Cursor = "Hand"
+$btnRDP.Font = New-Object System.Drawing.Font("Segoe UI", 8.5)
+$btnRDP.Add_Click({
+    $server = Get-SelectedServer
+    if (-not $server) {
+        [System.Windows.Forms.MessageBox]::Show("Please select a server.", "No Selection", "OK", "Information")
+        return
+    }
+    $targetHost = if ($server.SharePath -like "\\*") { $server.SharePath.TrimStart('\').Split('\')[0] } else { $server.Name }
+    Start-Process "mstsc.exe" -ArgumentList "/v:$targetHost"
+    Update-StatusBar "Launched RDP to $targetHost" "OK"
+})
+$statusPanel.Controls.Add($btnRDP)
+
+$btnServices = New-Object System.Windows.Forms.Button
+$btnServices.Text = "Services"
+$btnServices.Location = New-Object System.Drawing.Point(582, 3)
+$btnServices.Size = New-Object System.Drawing.Size(88, 24)
+$btnServices.FlatStyle = "Flat"
+$btnServices.Cursor = "Hand"
+$btnServices.Font = New-Object System.Drawing.Font("Segoe UI", 8.5)
+$btnServices.Add_Click({
+    $server = Get-SelectedServer
+    if (-not $server) {
+        [System.Windows.Forms.MessageBox]::Show("Please select a server.", "No Selection", "OK", "Information")
+        return
+    }
+    $targetHost = if ($server.SharePath -like "\\*") { $server.SharePath.TrimStart('\').Split('\')[0] } else { $server.Name }
+    Start-Process "mmc.exe" -ArgumentList "services.msc /computer:$targetHost"
+    Update-StatusBar "Launched Services for $targetHost" "OK"
+})
+$statusPanel.Controls.Add($btnServices)
 
 $btnSwitchUser = New-Object System.Windows.Forms.Button
 $btnSwitchUser.Text = "Switch User"
@@ -1054,5 +1098,6 @@ $userStr = if ($script:Credentials[$script:ActiveEnv]) { $script:Credentials[$sc
 Refresh-ServerList
 Update-StatusBar "$([char]0x2713) Authenticated as $userStr | $($script:lstServers.Items.Count) server(s) loaded" "OK"
 $form.Add_Shown({ $form.Activate() })
+$form.Add_FormClosing({ Disconnect-ServerShares })
 [void]$form.ShowDialog()
 $form.Dispose()

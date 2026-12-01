@@ -24,6 +24,7 @@ $script:Credentials = @{ "DEV" = $null; "PROD" = $null }
 $script:ActiveEnv = "PROD"
 $script:Servers = @()
 $script:SavedUsers = @{}
+$script:ConnectedShares = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
 # CONFIGURATION FUNCTIONS
 
@@ -135,7 +136,7 @@ function Get-SessionCredential {
         [bool]$ExitOnCancel = $false
     )
     $loginForm = New-Object System.Windows.Forms.Form
-    $loginForm.Text = "Server Navigator - Login ($Environment)"
+    $loginForm.Text = "Server Navigator - Login ($InitialEnvironment)"
     $loginForm.Size = New-Object System.Drawing.Size(400, 290)
     $loginForm.StartPosition = "CenterScreen"
     $loginForm.FormBorderStyle = "FixedDialog"
@@ -387,17 +388,29 @@ function Connect-ServerPath {
         # Connect with credentials
         $username = $Credential.UserName
         $password = $Credential.GetNetworkCredential().Password
-        $result = net use $rootShare /user:$username $password 2>&1
+        $result = net use $rootShare /user:$username "$password" 2>&1
 
         if ($LASTEXITCODE -ne 0) {
             return [PSCustomObject]@{ Success = $false; Message = "Connection failed: $result" }
         }
 
+        [void]$script:ConnectedShares.Add($rootShare)
         return [PSCustomObject]@{ Success = $true; Message = "Connected" }
     }
     catch {
         return [PSCustomObject]@{ Success = $false; Message = $_.Exception.Message }
     }
+}
+
+function Disconnect-ServerShares {
+    if ($null -eq $script:ConnectedShares) { return }
+    foreach ($share in @($script:ConnectedShares)) {
+        try {
+            net use $share /delete /y 2>$null | Out-Null
+        }
+        catch { }
+    }
+    $script:ConnectedShares.Clear()
 }
 
 function Open-ServerPath {

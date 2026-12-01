@@ -47,7 +47,6 @@ function Get-CACAccounts {
             Write-Host "2 = Search by safe name"
             Write-Host "3 = Batch search from CSV"
             Write-Host "4 = Fetch all accounts (no search criteria)"
-            Write-Host "5 = Fetch failed accounts (PolicyFailures)"
 
             switch (Read-Host "Enter choice") {
                 '1' {
@@ -79,11 +78,8 @@ function Get-CACAccounts {
                 '4' {
                     $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $null; Failed = $false }
                 }
-                '5' {
-                    $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $null; Failed = $true }
-                }
                 default {
-                    Write-Host "Invalid option. Please select 1, 2, 3, 4, or 5." -ForegroundColor Yellow
+                    Write-Host "Invalid option. Please select 1, 2, 3, or 4." -ForegroundColor Yellow
                     return
                 }
             }

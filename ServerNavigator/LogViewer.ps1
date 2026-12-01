@@ -218,6 +218,33 @@ function Show-LogViewer {
     $btnExplorer.FlatStyle = "Flat"
     $toolbar.Controls.Add($btnExplorer)
 
+    $btnExport = New-Object System.Windows.Forms.Button
+    $btnExport.Text = "Export"
+    $btnExport.Location = New-Object System.Drawing.Point(782, 4)
+    $btnExport.Size = New-Object System.Drawing.Size(70, 26)
+    $btnExport.FlatStyle = "Flat"
+    $toolbar.Controls.Add($btnExport)
+
+    $btnExport.Add_Click({
+        if ([string]::IsNullOrWhiteSpace($txtContent.Text)) {
+            [System.Windows.Forms.MessageBox]::Show("No log content to export.", "Export", "OK", "Information")
+            return
+        }
+        $sfd = New-Object System.Windows.Forms.SaveFileDialog
+        $sfd.Filter = "Log Files (*.log)|*.log|Text Files (*.txt)|*.txt|All Files (*.*)|*.*"
+        $sfd.FileName = "$($Server.Name)_logs_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
+        if ($sfd.ShowDialog() -eq "OK") {
+            try {
+                $txtContent.Text | Set-Content -Path $sfd.FileName -Encoding UTF8
+                [System.Windows.Forms.MessageBox]::Show("Exported to:`n$($sfd.FileName)", "Export Complete", "OK", "Information")
+            }
+            catch {
+                [System.Windows.Forms.MessageBox]::Show("Export failed: $($_.Exception.Message)", "Error", "OK", "Error")
+            }
+        }
+        $sfd.Dispose()
+    })
+
     # Container Panel for custom padding and border around the text box
     $txtContainer = New-Object System.Windows.Forms.Panel
     $txtContainer.Dock = "Fill"
@@ -553,7 +580,7 @@ function Show-LogViewer {
         
             try {
                 $searchPath = $getActiveSearchPath.Invoke()
-                $files = Get-ChildItem -Path $searchPath -File | Where-Object { Test-IsTextFile $_ } | Sort-Object LastWriteTime -Descending
+                $files = Get-ChildItem -Path $searchPath -File -Recurse | Where-Object { Test-IsTextFile $_ } | Sort-Object LastWriteTime -Descending
                 $results = [System.Collections.Generic.List[string]]::new()
                 $results.Add("=== MULTI-FILE SEARCH RESULTS FOR: '$query' ===")
                 $results.Add("Search performed on: $(Get-Date)")
@@ -598,6 +625,7 @@ function Show-LogViewer {
                 $results.Add("Total Matches Found: $totalMatches")
                 $results.Add("==================================================")
 
+                $script:ActiveLogLines = $results.ToArray()
                 $txtContent.Text = $results -join "`r`n"
                 $txtContent.SelectionStart = 0
                 $txtContent.ScrollToCaret()

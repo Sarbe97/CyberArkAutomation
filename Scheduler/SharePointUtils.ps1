@@ -524,11 +524,38 @@ function Update-SharePointExcel {
         [string]$LogPath
     )
 
-    Import-Module ImportExcel -ErrorAction Stop
-
     if ($LogPath) {
         Write-Log -Message "SharePoint Excel update started (Microsoft Graph)..." -ScriptName $ScriptName -LogPath $LogPath
     }
+
+    # -- Resolve sheet name and run date --
+    $effectiveSheet = if (-not [string]::IsNullOrWhiteSpace($SheetName)) { $SheetName } else { Get-Date -Format "MMM-yyyy" }
+    $RunDate        = Get-Date -Format "yyyy-MM-dd"
+
+    # -- Save local CSV backup of today's counts before any Graph/SharePoint call --
+    if (-not [string]::IsNullOrWhiteSpace($LocalTempDir)) {
+        try {
+            if (-not (Test-Path $LocalTempDir)) {
+                New-Item -ItemType Directory -Path $LocalTempDir -Force | Out-Null
+            }
+            $safeSheetForFile = ($effectiveSheet -replace '[^A-Za-z0-9_-]', '_')
+            $backupCsvPath    = Join-Path $LocalTempDir "SharePointCounts_${safeSheetForFile}_${RunDate}.csv"
+            $DataRows |
+                Select-Object Metric, @{ Name = $RunDate; Expression = { $_.Value } } |
+                Export-Csv -Path $backupCsvPath -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
+
+            if ($LogPath) {
+                Write-Log -Message "Local SharePoint counts backup saved: $backupCsvPath" -ScriptName $ScriptName -LogPath $LogPath
+            }
+        }
+        catch {
+            if ($LogPath) {
+                Write-Log -Message "Failed to save local SharePoint counts backup: $($_.Exception.Message)" -Level "WARN" -ScriptName $ScriptName -LogPath $LogPath
+            }
+        }
+    }
+
+    Import-Module ImportExcel -ErrorAction Stop
 
     # -- Resolve Client Secret (direct or CCP) --
     $clientSecret = Get-SharePointClientSecret `
@@ -609,10 +636,6 @@ function Update-SharePointExcel {
                 -LogPath       $LogPath
         }
     }
-
-    # -- Resolve sheet name --
-    $effectiveSheet = if (-not [string]::IsNullOrWhiteSpace($SheetName)) { $SheetName } else { Get-Date -Format "MMM-yyyy" }
-    $RunDate        = Get-Date -Format "yyyy-MM-dd"
 
     if ($LogPath) {
         Write-Log -Message "Target sheet: '$effectiveSheet', Date column: '$RunDate'" -ScriptName $ScriptName -LogPath $LogPath

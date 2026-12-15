@@ -1,17 +1,73 @@
-$csvPath = "C:\path\to\Scheduler\Features\ServiceAccountAnalysis\Output\2026-12-10\SVC_AnalysisReport_20261210_xxxxxx.csv"
-$rows = Import-Csv $csvPath
+# C:\Temp\recover_counts.ps1 (PowerShell 5.1 - Fast Streaming)
+$csvPath = "C:\Path\To\Scheduler\Features\ServiceAccountAnalysis\Output\2026-12-10\SVC_AnalysisReport_20261210_xxxxxx.csv"
+$outDir  = Split-Path $csvPath -Parent
+$outCsv  = Join-Path $outDir "SVC_RecoveredCounts.csv"
+$logFile = Join-Path $outDir "SVC_RecoveredCounts.log"
 
-$rows | Group-Object Domain | ForEach-Object {
-    $d = $_.Name
-    $g = $_.Group
-    $enabled  = @($g | Where-Object { [string]$_.Enabled -ne "False" })
-    $disabled = @($g | Where-Object { [string]$_.Enabled -eq "False" })
+Add-Type -AssemblyName Microsoft.VisualBasic
+$parser = $null
 
-    [PSCustomObject]@{ Metric = "[$d] Total Scanned";               Value = $g.Count }
-    [PSCustomObject]@{ Metric = "[$d] Enabled in AD";               Value = $enabled.Count }
-    [PSCustomObject]@{ Metric = "[$d] Enabled - In CyberArk";       Value = @($enabled  | Where-Object { [string]$_.InCyberArk -eq "True" }).Count }
-    [PSCustomObject]@{ Metric = "[$d] Enabled - NOT in CyberArk";   Value = @($enabled  | Where-Object { [string]$_.InCyberArk -ne "True" }).Count }
-    [PSCustomObject]@{ Metric = "[$d] Disabled in AD";              Value = $disabled.Count }
-    [PSCustomObject]@{ Metric = "[$d] Disabled - In CyberArk";      Value = @($disabled | Where-Object { [string]$_.InCyberArk -eq "True" }).Count }
-    [PSCustomObject]@{ Metric = "[$d] Disabled - NOT in CyberArk";  Value = @($disabled | Where-Object { [string]$_.InCyberArk -ne "True" }).Count }
-} | Format-Table -AutoSize
+try {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') Started streaming $csvPath" | Out-File $logFile -Encoding UTF8
+
+    $parser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($csvPath, [System.Text.Encoding]::UTF8)
+    $parser.TextFieldType = [Microsoft.VisualBasic.FileIO.FieldType]::Delimited
+    $parser.SetDelimiters(",")
+    $parser.HasFieldsEnclosedInQuotes = $true
+
+    $headers = $parser.ReadFields()
+    $idxDom  = [Array]::IndexOf($headers, "Domain")
+    $idxEn   = [Array]::IndexOf($headers, "Enabled")
+    $idxCA   = [Array]::IndexOf($headers, "InCyberArk")
+
+    if ($idxDom -lt 0 -or $idxEn -lt 0 -or $idxCA -lt 0) {
+        throw "Missing required columns. Found: $($headers -join ', ')"
+    }
+
+    $domainStats = @{}
+    $rowCount = 0
+
+    while (-not $parser.EndOfData) {
+        $fields = $parser.ReadFields()
+        $rowCount++
+
+        $dom = $fields[$idxDom]
+        if (-not $domainStats.ContainsKey($dom)) {
+            $domainStats[$dom] = [int[]]@(0, 0, 0, 0, 0, 0, 0)
+            # 0:Total, 1:Enabled, 2:Disabled, 3:EnabledInCA, 4:EnabledNotInCA, 5:DisabledInCA, 6:DisabledNotInCA
+        }
+        $s = $domainStats[$dom]
+        $s[0]++
+
+        $inCA = ($fields[$idxCA] -eq "True")
+        if ($fields[$idxEn] -ne "False") {
+            $s[1]++
+            if ($inCA) { $s[3]++ } else { $s[4]++ }
+        } else {
+            $s[2]++
+            if ($inCA) { $s[5]++ } else { $s[6]++ }
+        }
+    }
+
+    $results = foreach ($dom in ($domainStats.Keys | Sort-Object)) {
+        $s = $domainStats[$dom]
+        [PSCustomObject]@{ Metric = "[$dom] Total Scanned";              Value = $s[0] }
+        [PSCustomObject]@{ Metric = "[$dom] Enabled in AD";              Value = $s[1] }
+        [PSCustomObject]@{ Metric = "[$dom] Enabled - In CyberArk";      Value = $s[3] }
+        [PSCustomObject]@{ Metric = "[$dom] Enabled - NOT in CyberArk";  Value = $s[4] }
+        [PSCustomObject]@{ Metric = "[$dom] Disabled in AD";             Value = $s[2] }
+        [PSCustomObject]@{ Metric = "[$dom] Disabled - In CyberArk";     Value = $s[5] }
+        [PSCustomObject]@{ Metric = "[$dom] Disabled - NOT in CyberArk"; Value = $s[6] }
+    }
+
+    $results | Export-Csv -Path $outCsv -NoTypeInformation -Encoding UTF8
+    $sw.Stop()
+    "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') Completed $rowCount rows in $([math]::Round($sw.Elapsed.TotalSeconds, 1))s -> $outCsv" | Add-Content $logFile -Encoding UTF8
+}
+catch {
+    "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ERROR: $($_.Exception.Message)" | Add-Content $logFile -Encoding UTF8
+}
+finally {
+    if ($null -ne $parser) { $parser.Close() }
+}

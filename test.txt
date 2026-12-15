@@ -1,0 +1,17 @@
+$csvPath = "C:\path\to\Scheduler\Features\ServiceAccountAnalysis\Output\2026-12-10\SVC_AnalysisReport_20261210_xxxxxx.csv"
+$rows = Import-Csv $csvPath
+
+$rows | Group-Object Domain | ForEach-Object {
+    $d = $_.Name
+    $g = $_.Group
+    $enabled  = @($g | Where-Object { [string]$_.Enabled -ne "False" })
+    $disabled = @($g | Where-Object { [string]$_.Enabled -eq "False" })
+
+    [PSCustomObject]@{ Metric = "[$d] Total Scanned";               Value = $g.Count }
+    [PSCustomObject]@{ Metric = "[$d] Enabled in AD";               Value = $enabled.Count }
+    [PSCustomObject]@{ Metric = "[$d] Enabled - In CyberArk";       Value = @($enabled  | Where-Object { [string]$_.InCyberArk -eq "True" }).Count }
+    [PSCustomObject]@{ Metric = "[$d] Enabled - NOT in CyberArk";   Value = @($enabled  | Where-Object { [string]$_.InCyberArk -ne "True" }).Count }
+    [PSCustomObject]@{ Metric = "[$d] Disabled in AD";              Value = $disabled.Count }
+    [PSCustomObject]@{ Metric = "[$d] Disabled - In CyberArk";      Value = @($disabled | Where-Object { [string]$_.InCyberArk -eq "True" }).Count }
+    [PSCustomObject]@{ Metric = "[$d] Disabled - NOT in CyberArk";  Value = @($disabled | Where-Object { [string]$_.InCyberArk -ne "True" }).Count }
+} | Format-Table -AutoSize

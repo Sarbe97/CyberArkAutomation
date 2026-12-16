@@ -540,9 +540,12 @@ function Update-SharePointExcel {
             }
             $safeSheetForFile = ($effectiveSheet -replace '[^A-Za-z0-9_-]', '_')
             $backupCsvPath    = Join-Path $LocalTempDir "SharePointCounts_${safeSheetForFile}_${RunDate}.csv"
-            $DataRows |
-                Select-Object Metric, @{ Name = $RunDate; Expression = { $_.Value } } |
-                Export-Csv -Path $backupCsvPath -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
+            $backupRows = foreach ($row in $DataRows) {
+                $obj = [ordered]@{ Metric = $row.Metric }
+                $obj[$RunDate] = $row.Value
+                [PSCustomObject]$obj
+            }
+            $backupRows | Export-Csv -Path $backupCsvPath -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
 
             if ($LogPath) {
                 Write-Log -Message "Local SharePoint counts backup saved: $backupCsvPath" -ScriptName $ScriptName -LogPath $LogPath

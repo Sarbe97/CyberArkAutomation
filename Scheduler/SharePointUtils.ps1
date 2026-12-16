@@ -321,7 +321,7 @@ function Rename-GraphItem {
 # Unlock-GraphFile
 # Attempts to force-checkin a locked file via Graph API.
 # POST /drives/{driveId}/items/{itemId}/checkin
-# This is a best-effort operation — if the file is not
+# This is a best-effort operation - if the file is not
 # checked out, Graph returns 409 which we silently ignore.
 # -------------------------------------------------------
 function Unlock-GraphFile {
@@ -393,7 +393,7 @@ function Unlock-GraphFile {
 # Set-GraphFile (Upload)
 # Uploads a file to SharePoint via Graph.
 # PUT /drives/{driveId}/root:/{path}:/content
-# Simple upload — works for files up to 4 MB.
+# Simple upload - works for files up to 4 MB.
 #
 # Lock handling:
 #   - Sends 'Prefer: bypass-shared-lock' header to
@@ -453,7 +453,7 @@ function Set-GraphFile {
                 $statusCode = [int]$_.Exception.Response.StatusCode
             }
 
-            # Handle 423 Locked — file is open / checked out by someone
+            # Handle 423 Locked - file is open / checked out by someone
             if ($statusCode -eq 423) {
                 if ($attempt -gt $MaxRetries) {
                     $errMsg = "Upload failed: file '$ItemPath' is locked by another user and could not be released after $MaxRetries retries. " +
@@ -466,7 +466,7 @@ function Set-GraphFile {
 
                 $waitSec = [math]::Pow(2, $attempt) * 5   # 10s, 20s, 40s
                 if ($LogPath) {
-                    Write-Log -Message "File '$ItemPath' is locked (HTTP 423). Attempt $attempt/$MaxRetries — trying to release lock, then waiting ${waitSec}s before retry..." -Level "WARN" -ScriptName $ScriptName -LogPath $LogPath
+                    Write-Log -Message "File '$ItemPath' is locked (HTTP 423). Attempt $attempt/$MaxRetries - trying to release lock, then waiting ${waitSec}s before retry..." -Level "WARN" -ScriptName $ScriptName -LogPath $LogPath
                 }
 
                 # Try to force-checkin the file to release the lock
@@ -481,7 +481,7 @@ function Set-GraphFile {
                 continue
             }
 
-            # Any other error — rethrow immediately
+            # Any other error - rethrow immediately
             throw
         }
     }

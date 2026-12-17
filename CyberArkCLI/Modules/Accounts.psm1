@@ -25,6 +25,7 @@ function Get-CACAccounts {
 
     try {
         $searchQueries = @()
+        $isSafeSearch = $false
 
         # ---------- 1. BUILD QUERY LIST ----------
         if ($FailedAccounts) {
@@ -37,6 +38,7 @@ function Get-CACAccounts {
             $searchQueries += [PSCustomObject]@{ Search = $Search; Safe = $null; Failed = $false }
         }
         elseif ($SafeName) {
+            $isSafeSearch = $true
             $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $SafeName; Failed = $false }
         }
 
@@ -55,7 +57,10 @@ function Get-CACAccounts {
                 }
                 '2' {
                     $s = Read-Host "Enter safe name"
-                    if ($s) { $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $s; Failed = $false } }
+                    if ($s) {
+                        $isSafeSearch = $true
+                        $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $s; Failed = $false }
+                    }
                 }
                 '3' {
                     $p = Get-CACFilePath -Title "Enter Search CSV Path" -Instruction "CSV Format: Columns 'SafeName' (or 'Safe') and/or 'Search' (or 'Keywords')"
@@ -94,12 +99,16 @@ function Get-CACAccounts {
         # }
         $retrievePassword = $false
 
-        # ---------- 3b. JSON OUTPUT OPTION ----------
+        # ---------- 3b. ADDITIONAL PROPERTIES & JSON OUTPUT OPTIONS ----------
+        $includeAdditionalProps = $false
+        if ($isSafeSearch) {
+            $includeAdditionalProps = ((Read-Host "Include additional platformAccountProperties as extra columns? (Y/N)") -match '^[Yy]$')
+        }
         $exportJson = ((Read-Host "Also export raw JSON output? (Y/N)") -match '^[Yy]$')
 
         # ---------- 4. OUTPUT SETUP ----------
         $outputDir = Get-CACOutputDir
-        $allResults = @() 
+        $allResults = [System.Collections.Generic.List[object]]::new() 
         $queryIndex = 0
 
         # ---------- 5. EXECUTE SEARCHES ----------
@@ -174,34 +183,34 @@ function Get-CACAccounts {
                 if ($accounts.Count -gt 0) {
                     Write-Host "  Total: $($accounts.Count) account(s) retrieved" -ForegroundColor Cyan
                     foreach ($acc in $accounts) {
-                        $allResults += [PSCustomObject]@{
+                        $allResults.Add([PSCustomObject]@{
                             Query   = $query
                             Account = $acc
                             Found   = $true
                             Error   = $null
-                        }
+                        })
                     }
                 }
                 else {
                     Write-Log "No accounts found for criteria: $($query.Search) $($query.Safe)" "WARN"
-                    $allResults += [PSCustomObject]@{
+                    $allResults.Add([PSCustomObject]@{
                         Query   = $query
                         Account = $null
                         Found   = $false
                         Error   = "No accounts found"
-                    }
+                    })
                 }
             }
             catch {
                 Write-Host "`nError in search [Search=$($query.Search), Safe=$($query.Safe)]: $($_.Exception.Message)" -ForegroundColor Red
                 Write-Log "Error processing query: $($_.Exception.Message)" "ERROR"
                 
-                $allResults += [PSCustomObject]@{
+                $allResults.Add([PSCustomObject]@{
                     Query   = $query
                     Account = $null
                     Found   = $false
                     Error   = $_.Exception.Message
-                }
+                })
             }
         }
         Write-Progress -Activity "Searching Accounts" -Completed
@@ -212,7 +221,31 @@ function Get-CACAccounts {
         }
 
         # ---------- 6. FORMAT OUTPUT ----------
-        $formatted = @()
+        $extraPropNames = [System.Collections.Generic.List[string]]::new()
+        if ($includeAdditionalProps) {
+            $seenProps = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($item in $allResults) {
+                if (-not $item.Found -or $null -eq $item.Account -or $null -eq $item.Account.platformAccountProperties) {
+                    continue
+                }
+                $props = $item.Account.platformAccountProperties
+                if ($props -is [System.Collections.IDictionary]) {
+                    foreach ($key in $props.Keys) {
+                        if ($seenProps.Add([string]$key)) { $extraPropNames.Add([string]$key) }
+                    }
+                }
+                else {
+                    foreach ($prop in $props.PSObject.Properties) {
+                        if ($seenProps.Add($prop.Name)) { $extraPropNames.Add($prop.Name) }
+                    }
+                }
+            }
+            if ($extraPropNames.Count -gt 0) {
+                Write-Log "Collected $($extraPropNames.Count) additional platformAccountProperties column(s): $($extraPropNames -join ', ')" "INFO"
+            }
+        }
+
+        $formatted = [System.Collections.Generic.List[object]]::new()
         $processed = 0
 
         foreach ($item in $allResults) {
@@ -265,6 +298,28 @@ function Get-CACAccounts {
                         Write-Log "Password fetch failed for $($account.id)" "WARN"
                     }
                 }
+
+                if ($includeAdditionalProps -and $extraPropNames.Count -gt 0) {
+                    $props = $account.platformAccountProperties
+                    foreach ($propName in $extraPropNames) {
+                        $colName = if ($row.Contains($propName)) { "Prop_$propName" } else { $propName }
+                        $val = ""
+                        if ($null -ne $props) {
+                            if ($props -is [System.Collections.IDictionary]) {
+                                if ($props.Contains($propName) -and $null -ne $props[$propName]) {
+                                    $val = [string]$props[$propName]
+                                }
+                            }
+                            else {
+                                $p = $props.PSObject.Properties[$propName]
+                                if ($null -ne $p -and $null -ne $p.Value) {
+                                    $val = [string]$p.Value
+                                }
+                            }
+                        }
+                        $row[$colName] = $val
+                    }
+                }
             }
             else {
                 $row = [Ordered]@{
@@ -284,9 +339,15 @@ function Get-CACAccounts {
                     LastVerified   = ""
                 }
                 if ($retrievePassword) { $row['Password'] = "" }
+                if ($includeAdditionalProps -and $extraPropNames.Count -gt 0) {
+                    foreach ($propName in $extraPropNames) {
+                        $colName = if ($row.Contains($propName)) { "Prop_$propName" } else { $propName }
+                        $row[$colName] = ""
+                    }
+                }
             }
 
-            $formatted += [PSCustomObject]$row
+            $formatted.Add([PSCustomObject]$row)
         }
         Write-Progress -Activity "Formatting Output" -Completed
 

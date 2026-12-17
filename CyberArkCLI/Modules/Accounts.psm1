@@ -39,7 +39,9 @@ function Get-CACAccounts {
         }
         elseif ($SafeName) {
             $isSafeSearch = $true
-            $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $SafeName; Failed = $false }
+            foreach ($safe in ($SafeName -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+                $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $safe; Failed = $false }
+            }
         }
 
         # ---------- 2. INTERACTIVE MODE ----------
@@ -56,10 +58,12 @@ function Get-CACAccounts {
                     if ($k) { $searchQueries += [PSCustomObject]@{ Search = $k; Safe = $null; Failed = $false } }
                 }
                 '2' {
-                    $s = Read-Host "Enter safe name"
+                    $s = Read-Host "Enter safe name(s) (comma-separated for multiple)"
                     if ($s) {
                         $isSafeSearch = $true
-                        $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $s; Failed = $false }
+                        foreach ($safe in ($s -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+                            $searchQueries += [PSCustomObject]@{ Search = $null; Safe = $safe; Failed = $false }
+                        }
                     }
                 }
                 '3' {

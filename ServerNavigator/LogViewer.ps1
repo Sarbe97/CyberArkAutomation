@@ -104,24 +104,24 @@ function Show-LogViewer {
     # Form setup
     $dlg = New-Object System.Windows.Forms.Form
     $dlg.Text = "Log Viewer - $($Server.Name) ($($Server.Path))"
-    $dlg.Size = New-Object System.Drawing.Size(1000, 700)
+    $dlg.Size = New-Object System.Drawing.Size(1140, 720)
     $dlg.StartPosition = "CenterParent"
     $dlg.BackColor = [System.Drawing.Color]::FromArgb(245, 246, 250)
     $dlg.Font = New-Object System.Drawing.Font("Segoe UI", 9.5)
     
     # Enable resizing but keep a minimum size
-    $dlg.MinimumSize = New-Object System.Drawing.Size(800, 500)
+    $dlg.MinimumSize = New-Object System.Drawing.Size(900, 520)
 
-    # ── SPLIT CONTAINER ──
+    # -- SPLIT CONTAINER --
     $splitContainer = New-Object System.Windows.Forms.SplitContainer
-    $splitContainer.Size = New-Object System.Drawing.Size(980, 600)
+    $splitContainer.Size = New-Object System.Drawing.Size(1120, 620)
     $splitContainer.Dock = "Fill"
-    $splitContainer.Panel1MinSize = 150
-    $splitContainer.Panel2MinSize = 400
-    $splitContainer.SplitterDistance = 240
+    $splitContainer.Panel1MinSize = 180
+    $splitContainer.Panel2MinSize = 500
+    $splitContainer.SplitterDistance = 250
     $dlg.Controls.Add($splitContainer)
 
-    # ── LEFT PANEL (FILE LIST) ──
+    # -- LEFT PANEL (FILE LIST) --
     $leftPanel = New-Object System.Windows.Forms.Panel
     $leftPanel.Dock = "Fill"
     $leftPanel.Padding = New-Object System.Windows.Forms.Padding(10)
@@ -147,6 +147,8 @@ function Show-LogViewer {
     $btnRefreshList.Dock = "Bottom"
     $btnRefreshList.Height = 32
     $btnRefreshList.FlatStyle = "Flat"
+    $btnRefreshList.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(200, 205, 215)
+    $btnRefreshList.BackColor = [System.Drawing.Color]::White
     $btnRefreshList.Cursor = "Hand"
     $btnRefreshList.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 0)
     $leftPanel.Controls.Add($btnRefreshList)
@@ -154,76 +156,105 @@ function Show-LogViewer {
     $btnSearchAll = New-Object System.Windows.Forms.Button
     $btnSearchAll.Text = "Search All Files"
     $btnSearchAll.Dock = "Bottom"
-    $btnSearchAll.Height = 32
+    $btnSearchAll.Height = 34
     $btnSearchAll.FlatStyle = "Flat"
+    $btnSearchAll.FlatAppearance.BorderSize = 0
+    $btnSearchAll.BackColor = [System.Drawing.Color]::FromArgb(25, 118, 210)
+    $btnSearchAll.ForeColor = [System.Drawing.Color]::White
     $btnSearchAll.Cursor = "Hand"
-    $btnSearchAll.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 10)
+    $btnSearchAll.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 8)
     $leftPanel.Controls.Add($btnSearchAll)
 
-    # ── RIGHT PANEL (CONTENT VIEWER) ──
+    # -- RIGHT PANEL (CONTENT VIEWER) --
     $rightPanel = New-Object System.Windows.Forms.Panel
     $rightPanel.Dock = "Fill"
     $rightPanel.Padding = New-Object System.Windows.Forms.Padding(10)
     $splitContainer.Panel2.Controls.Add($rightPanel)
 
-    # Toolbar Panel
-    $toolbar = New-Object System.Windows.Forms.Panel
+    # Toolbar Panel (FlowLayoutPanel so controls never clip on resize)
+    $toolbar = New-Object System.Windows.Forms.FlowLayoutPanel
     $toolbar.Dock = "Top"
-    $toolbar.Height = 40
+    $toolbar.AutoSize = $true
+    $toolbar.AutoSizeMode = "GrowAndShrink"
+    $toolbar.WrapContents = $true
+    $toolbar.Padding = New-Object System.Windows.Forms.Padding(0, 0, 0, 6)
     $rightPanel.Controls.Add($toolbar)
 
     $lblFilter = New-Object System.Windows.Forms.Label
     $lblFilter.Text = "Filter:"
-    $lblFilter.Location = New-Object System.Drawing.Point(0, 8)
-    $lblFilter.Size = New-Object System.Drawing.Size(45, 20)
+    $lblFilter.AutoSize = $true
+    $lblFilter.Margin = New-Object System.Windows.Forms.Padding(0, 6, 4, 4)
     $toolbar.Controls.Add($lblFilter)
 
     $txtFilter = New-Object System.Windows.Forms.TextBox
-    $txtFilter.Location = New-Object System.Drawing.Point(45, 5)
-    $txtFilter.Size = New-Object System.Drawing.Size(220, 23)
+    $txtFilter.Size = New-Object System.Drawing.Size(190, 23)
+    $txtFilter.Margin = New-Object System.Windows.Forms.Padding(0, 3, 10, 4)
     $toolbar.Controls.Add($txtFilter)
 
     $chkLive = New-Object System.Windows.Forms.CheckBox
     $chkLive.Text = "Live Tail"
     $chkLive.Checked = $true
-    $chkLive.Location = New-Object System.Drawing.Point(280, 7)
-    $chkLive.Size = New-Object System.Drawing.Size(80, 20)
+    $chkLive.AutoSize = $true
+    $chkLive.Margin = New-Object System.Windows.Forms.Padding(0, 5, 8, 4)
     $toolbar.Controls.Add($chkLive)
 
     $chkWrap = New-Object System.Windows.Forms.CheckBox
     $chkWrap.Text = "Word Wrap"
     $chkWrap.Checked = $false
-    $chkWrap.Location = New-Object System.Drawing.Point(370, 7)
-    $chkWrap.Size = New-Object System.Drawing.Size(95, 20)
+    $chkWrap.AutoSize = $true
+    $chkWrap.Margin = New-Object System.Windows.Forms.Padding(0, 5, 10, 4)
     $toolbar.Controls.Add($chkWrap)
 
     $btnClear = New-Object System.Windows.Forms.Button
     $btnClear.Text = "Clear"
-    $btnClear.Location = New-Object System.Drawing.Point(475, 4)
-    $btnClear.Size = New-Object System.Drawing.Size(70, 26)
+    $btnClear.Size = New-Object System.Drawing.Size(64, 27)
     $btnClear.FlatStyle = "Flat"
+    $btnClear.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(200, 205, 215)
+    $btnClear.BackColor = [System.Drawing.Color]::White
+    $btnClear.Cursor = "Hand"
+    $btnClear.Margin = New-Object System.Windows.Forms.Padding(0, 1, 6, 4)
     $toolbar.Controls.Add($btnClear)
 
     $btnCopy = New-Object System.Windows.Forms.Button
     $btnCopy.Text = "Copy Logs"
-    $btnCopy.Location = New-Object System.Drawing.Point(555, 4)
-    $btnCopy.Size = New-Object System.Drawing.Size(90, 26)
+    $btnCopy.Size = New-Object System.Drawing.Size(84, 27)
     $btnCopy.FlatStyle = "Flat"
+    $btnCopy.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(200, 205, 215)
+    $btnCopy.BackColor = [System.Drawing.Color]::White
+    $btnCopy.Cursor = "Hand"
+    $btnCopy.Margin = New-Object System.Windows.Forms.Padding(0, 1, 6, 4)
     $toolbar.Controls.Add($btnCopy)
 
     $btnExplorer = New-Object System.Windows.Forms.Button
     $btnExplorer.Text = "Open in Explorer"
-    $btnExplorer.Location = New-Object System.Drawing.Point(655, 4)
-    $btnExplorer.Size = New-Object System.Drawing.Size(120, 26)
+    $btnExplorer.Size = New-Object System.Drawing.Size(120, 27)
     $btnExplorer.FlatStyle = "Flat"
+    $btnExplorer.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(200, 205, 215)
+    $btnExplorer.BackColor = [System.Drawing.Color]::White
+    $btnExplorer.Cursor = "Hand"
+    $btnExplorer.Margin = New-Object System.Windows.Forms.Padding(0, 1, 6, 4)
     $toolbar.Controls.Add($btnExplorer)
 
     $btnExport = New-Object System.Windows.Forms.Button
     $btnExport.Text = "Export"
-    $btnExport.Location = New-Object System.Drawing.Point(782, 4)
-    $btnExport.Size = New-Object System.Drawing.Size(70, 26)
+    $btnExport.Size = New-Object System.Drawing.Size(68, 27)
     $btnExport.FlatStyle = "Flat"
+    $btnExport.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(200, 205, 215)
+    $btnExport.BackColor = [System.Drawing.Color]::White
+    $btnExport.Cursor = "Hand"
+    $btnExport.Margin = New-Object System.Windows.Forms.Padding(0, 1, 0, 4)
     $toolbar.Controls.Add($btnExport)
+
+    # Bottom status label inside right panel
+    $lblViewerStatus = New-Object System.Windows.Forms.Label
+    $lblViewerStatus.Text = "Ready."
+    $lblViewerStatus.Dock = "Bottom"
+    $lblViewerStatus.Height = 22
+    $lblViewerStatus.TextAlign = "MiddleLeft"
+    $lblViewerStatus.Font = New-Object System.Drawing.Font("Segoe UI", 8.5)
+    $lblViewerStatus.ForeColor = [System.Drawing.Color]::FromArgb(90, 95, 105)
+    $lblViewerStatus.Padding = New-Object System.Windows.Forms.Padding(2, 4, 0, 0)
+    $rightPanel.Controls.Add($lblViewerStatus)
 
     $btnExport.Add_Click({
         if ([string]::IsNullOrWhiteSpace($txtContent.Text)) {
@@ -267,13 +298,23 @@ function Show-LogViewer {
     $txtContent.WordWrap = $false
     $txtContainer.Controls.Add($txtContent)
 
-    # ── TIMER FOR LIVE TAIL ──
+    # -- TIMER FOR LIVE TAIL --
     $timer = New-Object System.Windows.Forms.Timer
     $timer.Interval = 1000
+
+    # Helper: literal case-insensitive substring match (avoids -like wildcard issues)
+    $matchesFilter = {
+        param([string]$Line, [string]$Query)
+        if ([string]::IsNullOrEmpty($Query)) { return $true }
+        if ($null -eq $Line) { return $false }
+        return ($Line.IndexOf($Query, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+    }
 
     # Timer Tick Handler
     $timer.Add_Tick({
             if ([string]::IsNullOrEmpty($script:TailFilePath) -or -not (Test-Path $script:TailFilePath)) { return }
+            $fs = $null
+            $reader = $null
             try {
                 $fileInfo = New-Object System.IO.FileInfo($script:TailFilePath)
                 $len = $fileInfo.Length
@@ -291,15 +332,12 @@ function Show-LogViewer {
                     $reader = [System.IO.StreamReader]::new($fs)
                     $newText = $reader.ReadToEnd()
                     $script:TailLastPosition = $fs.Position
-                    $reader.Close()
-                    $fs.Close()
 
                     if (-not [string]::IsNullOrEmpty($newText)) {
                         $newLines = $newText -split "`r?`n" | Where-Object { $_ -ne "" }
                         foreach ($line in $newLines) {
                             $script:ActiveLogLines += $line
-                            # Check filter
-                            if ([string]::IsNullOrEmpty($script:LogFilterText) -or $line -like "*$script:LogFilterText*") {
+                            if (& $matchesFilter $line $script:LogFilterText) {
                                 $txtContent.AppendText($line + "`r`n")
                             }
                         }
@@ -312,6 +350,10 @@ function Show-LogViewer {
             }
             catch {
                 # Temp read error
+            }
+            finally {
+                if ($null -ne $reader) { $reader.Close(); $reader.Dispose() }
+                if ($null -ne $fs) { $fs.Close(); $fs.Dispose() }
             }
         })
 
@@ -400,23 +442,24 @@ function Show-LogViewer {
         $script:TailFilePath = $filePath
         $script:ActiveLogLines = @()
         
+        $fs = $null
+        $reader = $null
         try {
             $fs = [System.IO.FileStream]::new($filePath, 'Open', 'Read', 'ReadWrite')
-            $script:TailLastPosition = $fs.Length
+            $fileSize = $fs.Length
+            $script:TailLastPosition = $fileSize
 
             # If file is larger than 100KB, read only the end
-            if ($fs.Length -gt 100KB) {
+            if ($fileSize -gt 100KB) {
                 $fs.Seek(-100KB, [System.IO.SeekOrigin]::End) | Out-Null
             }
             
             $reader = [System.IO.StreamReader]::new($fs)
             $content = $reader.ReadToEnd()
-            $reader.Close()
-            $fs.Close()
 
             $lines = $content -split "`r?`n"
             # Discard the first line if it's partial due to seeking
-            if ($fs.Length -gt 100KB -and $lines.Count -gt 1) {
+            if ($fileSize -gt 100KB -and $lines.Count -gt 1) {
                 $lines = $lines[1..($lines.Count - 1)]
             }
             # Cap at the last 500 lines for initial view; strip blanks so filter works cleanly
@@ -433,12 +476,15 @@ function Show-LogViewer {
                 $script:ActiveLogLines
             }
             else {
-                $script:ActiveLogLines | Where-Object { $_ -like "*$script:LogFilterText*" }
+                @($script:ActiveLogLines | Where-Object { & $matchesFilter $_ $script:LogFilterText })
             }
             
             $txtContent.Text = ($filtered -join "`r`n") + "`r`n"
             $txtContent.SelectionStart = 0
             $txtContent.ScrollToCaret()
+
+            $sizeNote = if ($fileSize -gt 100KB) { " (tail: last 100 KB / max 500 lines)" } else { "" }
+            $lblViewerStatus.Text = "$fileName | Showing $($filtered.Count) of $($script:ActiveLogLines.Count) line(s)$sizeNote"
 
             # Start timer if live tail is active
             if ($chkLive.Checked) {
@@ -447,6 +493,11 @@ function Show-LogViewer {
         }
         catch {
             $txtContent.Text = "Error loading file: $($_.Exception.Message)"
+            $lblViewerStatus.Text = "Error loading $fileName"
+        }
+        finally {
+            if ($null -ne $reader) { $reader.Close(); $reader.Dispose() }
+            if ($null -ne $fs) { $fs.Close(); $fs.Dispose() }
         }
     }
 
@@ -464,7 +515,7 @@ function Show-LogViewer {
         return $Server.Path
     }
 
-    # ── EVENT HANDLERS ──
+    # -- EVENT HANDLERS --
     $btnRefreshList.Add_Click($populateTree)
     
     # Expand node dynamically when expanded in TreeView
@@ -574,22 +625,37 @@ function Show-LogViewer {
             $query = $showSearchPrompt.Invoke("Search All Log Files")
             if ([string]::IsNullOrWhiteSpace($query)) { return }
 
+            # Resolve search path BEFORE clearing SelectedNode so subfolder selection is respected
+            $searchPath = $getActiveSearchPath.Invoke()
+
             $timer.Stop()
-            $txtContent.Text = "Searching all log files for '$query'..."
+            $script:TailFilePath = $null
+            $txtContent.Text = "Searching all log files in '$searchPath' for '$query'..."
+            $lblViewerStatus.Text = "Searching in $searchPath..."
             $treeFiles.SelectedNode = $null
+            [System.Windows.Forms.Application]::DoEvents()
         
             try {
-                $searchPath = $getActiveSearchPath.Invoke()
                 $files = Get-ChildItem -Path $searchPath -File -Recurse | Where-Object { Test-IsTextFile $_ } | Sort-Object LastWriteTime -Descending
                 $results = [System.Collections.Generic.List[string]]::new()
                 $results.Add("=== MULTI-FILE SEARCH RESULTS FOR: '$query' ===")
+                $results.Add("Search path: $searchPath")
                 $results.Add("Search performed on: $(Get-Date)")
                 $results.Add("")
 
                 $totalMatches = 0
+                $skippedFiles = 0
                 foreach ($file in $files) {
-                    if ($file.Length -gt 20MB) { continue }
+                    if ($file.Length -gt 20MB) {
+                        $skippedFiles++
+                        $sizeMB = [math]::Round($file.Length / 1MB, 1)
+                        $results.Add("[Skipped - >20MB] $($file.Name) ($sizeMB MB)")
+                        $results.Add("")
+                        continue
+                    }
                 
+                    $fs = $null
+                    $reader = $null
                     try {
                         $fs = [System.IO.FileStream]::new($file.FullName, 'Open', 'Read', 'ReadWrite')
                         $reader = [System.IO.StreamReader]::new($fs)
@@ -600,15 +666,12 @@ function Show-LogViewer {
 
                         while (($line = $reader.ReadLine()) -ne $null) {
                             $lineNum++
-                            if ($line -like "*$query*") {
+                            if (& $matchesFilter $line $query) {
                                 $fileMatches++
                                 $totalMatches++
                                 $fileLines.Add("  [Line $lineNum] $line")
                             }
                         }
-                    
-                        $reader.Close()
-                        $fs.Close()
 
                         if ($fileMatches -gt 0) {
                             $results.Add("Found in: $($file.Name) ($fileMatches matches)")
@@ -619,19 +682,28 @@ function Show-LogViewer {
                     catch {
                         # Skip locked files
                     }
+                    finally {
+                        if ($null -ne $reader) { $reader.Close(); $reader.Dispose() }
+                        if ($null -ne $fs) { $fs.Close(); $fs.Dispose() }
+                    }
                 }
 
                 $results.Add("==================================================")
                 $results.Add("Total Matches Found: $totalMatches")
+                if ($skippedFiles -gt 0) {
+                    $results.Add("Skipped Large Files (>20MB): $skippedFiles")
+                }
                 $results.Add("==================================================")
 
                 $script:ActiveLogLines = $results.ToArray()
                 $txtContent.Text = $results -join "`r`n"
                 $txtContent.SelectionStart = 0
                 $txtContent.ScrollToCaret()
+                $lblViewerStatus.Text = "Search complete: $totalMatches match(es) across $($files.Count) file(s)"
             }
             catch {
                 $txtContent.Text = "Search failed: $($_.Exception.Message)"
+                $lblViewerStatus.Text = "Search failed"
             }
         })
 
@@ -643,11 +715,13 @@ function Show-LogViewer {
                 $script:ActiveLogLines
             }
             else {
-                $script:ActiveLogLines | Where-Object { $_ -like "*$script:LogFilterText*" }
+                @($script:ActiveLogLines | Where-Object { & $matchesFilter $_ $script:LogFilterText })
             }
             $txtContent.Text = ($filtered -join "`r`n") + "`r`n"
             $txtContent.SelectionStart = 0
             $txtContent.ScrollToCaret()
+            $modeLabel = if ($script:TailFilePath) { Split-Path -Leaf $script:TailFilePath } else { "Search results" }
+            $lblViewerStatus.Text = "$modeLabel | Showing $($filtered.Count) of $($script:ActiveLogLines.Count) line(s)"
         })
 
     # Cleanup timer on close

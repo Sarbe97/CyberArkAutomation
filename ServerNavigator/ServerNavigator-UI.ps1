@@ -150,8 +150,10 @@ function Refresh-ServerList {
     $script:Servers = Load-Servers
     $script:lstServers.Items.Clear()
     $filtered = $script:Servers | Where-Object {
-        $_.Environment -eq $script:ActiveEnv -and
-        ([string]::IsNullOrWhiteSpace($Filter) -or $_.Name -like "*$Filter*")
+        if ($_.Environment -ne $script:ActiveEnv) { return $false }
+        if ([string]::IsNullOrWhiteSpace($Filter)) { return $true }
+        $hostPart = if ($_.SharePath -like '\\*') { $_.SharePath.TrimStart('\').Split('\')[0].Trim() } else { "" }
+        return ($_.Name -like "*$Filter*" -or ($hostPart -and $hostPart -like "*$Filter*"))
     } | Sort-Object Name
     foreach ($srv in $filtered) {
         $label = Get-ServerDisplayLabel $srv

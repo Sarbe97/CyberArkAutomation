@@ -84,8 +84,8 @@ function Get-MonitoredConfig {
 function Save-MonitoredConfig {
     param(
         [string]$Environment,
-        [string[]]$Services,
-        [string[]]$Tasks
+        [string[]]$Services = $null,
+        [string[]]$Tasks = $null
     )
 
     if (-not $script:SavedUsers) { $script:SavedUsers = @{} }
@@ -102,9 +102,11 @@ function Save-MonitoredConfig {
         }
     }
 
+    $existing = if ($monitoring.ContainsKey($Environment)) { $monitoring[$Environment] } else { @{ Services = @(); Tasks = @() } }
+
     $monitoring[$Environment] = @{
-        Services = @($Services | Select-Object -Unique | Sort-Object)
-        Tasks    = @($Tasks | Select-Object -Unique | Sort-Object)
+        Services = if ($PSBoundParameters.ContainsKey("Services")) { @($Services | Select-Object -Unique | Sort-Object) } else { @($existing.Services) }
+        Tasks    = if ($PSBoundParameters.ContainsKey("Tasks")) { @($Tasks | Select-Object -Unique | Sort-Object) } else { @($existing.Tasks) }
     }
 
     $script:SavedUsers["Monitoring"] = $monitoring
@@ -261,7 +263,15 @@ function Export-GridDataToCsv {
 }
 
 function Show-ServicesTasksDialog {
+    param(
+        [ValidateSet("Service", "Task")]
+        [string]$Mode = "Service"
+    )
+
     if (-not (Ensure-Credentials)) { return }
+
+    $isService = ($Mode -eq "Service")
+    $modeLabel = if ($isService) { "Services" } else { "Scheduled Tasks" }
 
     $selectedServer = $null
     if ($script:lstServers.SelectedItem) {
@@ -272,10 +282,10 @@ function Show-ServicesTasksDialog {
     }
 
     $dlg = New-Object System.Windows.Forms.Form
-    $dlg.Text = "Services & Scheduled Tasks Scanner [$($script:ActiveEnv)]"
-    $dlg.Size = New-Object System.Drawing.Size(1080, 650)
+    $dlg.Text = "$modeLabel Scanner [$($script:ActiveEnv)]"
+    $dlg.Size = New-Object System.Drawing.Size(1040, 640)
     $dlg.StartPosition = "CenterParent"
-    $dlg.MinimumSize = New-Object System.Drawing.Size(900, 500)
+    $dlg.MinimumSize = New-Object System.Drawing.Size(860, 480)
     $dlg.BackColor = [System.Drawing.Color]::FromArgb(250, 250, 252)
     $dlg.Font = New-Object System.Drawing.Font("Segoe UI", 9.5)
 
@@ -295,37 +305,21 @@ function Show-ServicesTasksDialog {
     $cmbScope.SelectedIndex = if ($selectedServer) { 0 } else { 1 }
     $dlg.Controls.Add($cmbScope)
 
-    $lblType = New-Object System.Windows.Forms.Label
-    $lblType.Text = "Type:"
-    $lblType.Location = New-Object System.Drawing.Point(270, 16)
-    $lblType.Size = New-Object System.Drawing.Size(40, 22)
-    $dlg.Controls.Add($lblType)
-
-    $cmbType = New-Object System.Windows.Forms.ComboBox
-    $cmbType.DropDownStyle = "DropDownList"
-    $cmbType.Location = New-Object System.Drawing.Point(312, 13)
-    $cmbType.Size = New-Object System.Drawing.Size(105, 24)
-    [void]$cmbType.Items.Add("All")
-    [void]$cmbType.Items.Add("Service")
-    [void]$cmbType.Items.Add("Task")
-    $cmbType.SelectedIndex = 0
-    $dlg.Controls.Add($cmbType)
-
     $lblFilter = New-Object System.Windows.Forms.Label
     $lblFilter.Text = "Filter:"
-    $lblFilter.Location = New-Object System.Drawing.Point(430, 16)
+    $lblFilter.Location = New-Object System.Drawing.Point(275, 16)
     $lblFilter.Size = New-Object System.Drawing.Size(42, 22)
     $dlg.Controls.Add($lblFilter)
 
     $txtFilter = New-Object System.Windows.Forms.TextBox
-    $txtFilter.Location = New-Object System.Drawing.Point(474, 13)
-    $txtFilter.Size = New-Object System.Drawing.Size(220, 24)
+    $txtFilter.Location = New-Object System.Drawing.Point(320, 13)
+    $txtFilter.Size = New-Object System.Drawing.Size(260, 24)
     $dlg.Controls.Add($txtFilter)
 
     $btnScan = New-Object System.Windows.Forms.Button
     $btnScan.Text = "Scan (Configured)"
-    $btnScan.Location = New-Object System.Drawing.Point(710, 11)
-    $btnScan.Size = New-Object System.Drawing.Size(135, 28)
+    $btnScan.Location = New-Object System.Drawing.Point(600, 11)
+    $btnScan.Size = New-Object System.Drawing.Size(140, 28)
     $btnScan.BackColor = [System.Drawing.Color]::FromArgb(25, 118, 210)
     $btnScan.ForeColor = [System.Drawing.Color]::White
     $btnScan.FlatStyle = "Flat"
@@ -334,8 +328,8 @@ function Show-ServicesTasksDialog {
 
     $btnFullScan = New-Object System.Windows.Forms.Button
     $btnFullScan.Text = "Full Scan (All)"
-    $btnFullScan.Location = New-Object System.Drawing.Point(855, 11)
-    $btnFullScan.Size = New-Object System.Drawing.Size(120, 28)
+    $btnFullScan.Location = New-Object System.Drawing.Point(750, 11)
+    $btnFullScan.Size = New-Object System.Drawing.Size(125, 28)
     $btnFullScan.FlatStyle = "Flat"
     $btnFullScan.Cursor = "Hand"
     $dlg.Controls.Add($btnFullScan)
@@ -343,7 +337,7 @@ function Show-ServicesTasksDialog {
     # DataGridView
     $dgv = New-Object System.Windows.Forms.DataGridView
     $dgv.Location = New-Object System.Drawing.Point(15, 50)
-    $dgv.Size = New-Object System.Drawing.Size(1035, 495)
+    $dgv.Size = New-Object System.Drawing.Size(995, 485)
     $dgv.Anchor = "Top,Bottom,Left,Right"
     $dgv.AllowUserToAddRows = $false
     $dgv.AllowUserToDeleteRows = $false
@@ -360,16 +354,26 @@ function Show-ServicesTasksDialog {
     $colChk.ReadOnly = $false
     [void]$dgv.Columns.Add($colChk)
 
-    $colDefs = @(
-        @{ Name = "Server"; Header = "Server"; Weight = 80 },
-        @{ Name = "Type"; Header = "Type"; Weight = 55 },
-        @{ Name = "Name"; Header = "Name"; Weight = 150 },
-        @{ Name = "Detail"; Header = "Display Name / Task Path"; Weight = 190 },
-        @{ Name = "Status"; Header = "Status"; Weight = 70 },
-        @{ Name = "StartOrLastRun"; Header = "Start Type / Last Run"; Weight = 110 },
-        @{ Name = "NextRun"; Header = "Next Run"; Weight = 100 },
-        @{ Name = "LastResult"; Header = "Last Result"; Weight = 70 }
-    )
+    $colDefs = if ($isService) {
+        @(
+            @{ Name = "Server"; Header = "Server"; Weight = 85 },
+            @{ Name = "Name"; Header = "Service Name"; Weight = 150 },
+            @{ Name = "Detail"; Header = "Display Name"; Weight = 210 },
+            @{ Name = "Status"; Header = "Status"; Weight = 75 },
+            @{ Name = "StartOrLastRun"; Header = "Start Type"; Weight = 85 }
+        )
+    }
+    else {
+        @(
+            @{ Name = "Server"; Header = "Server"; Weight = 80 },
+            @{ Name = "Name"; Header = "Task Name"; Weight = 150 },
+            @{ Name = "Detail"; Header = "Task Path"; Weight = 180 },
+            @{ Name = "Status"; Header = "State"; Weight = 70 },
+            @{ Name = "StartOrLastRun"; Header = "Last Run"; Weight = 110 },
+            @{ Name = "NextRun"; Header = "Next Run"; Weight = 110 },
+            @{ Name = "LastResult"; Header = "Last Result"; Weight = 75 }
+        )
+    }
     foreach ($cd in $colDefs) {
         $c = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
         $c.Name = $cd.Name
@@ -383,7 +387,7 @@ function Show-ServicesTasksDialog {
     # Bottom Controls
     $lblStatus = New-Object System.Windows.Forms.Label
     $lblStatus.Text = "Ready."
-    $lblStatus.Location = New-Object System.Drawing.Point(15, 562)
+    $lblStatus.Location = New-Object System.Drawing.Point(15, 552)
     $lblStatus.Size = New-Object System.Drawing.Size(550, 24)
     $lblStatus.Anchor = "Bottom,Left"
     $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(80, 80, 80)
@@ -391,7 +395,7 @@ function Show-ServicesTasksDialog {
 
     $btnSaveConfig = New-Object System.Windows.Forms.Button
     $btnSaveConfig.Text = "Save Selected to Config"
-    $btnSaveConfig.Location = New-Object System.Drawing.Point(705, 557)
+    $btnSaveConfig.Location = New-Object System.Drawing.Point(665, 547)
     $btnSaveConfig.Size = New-Object System.Drawing.Size(175, 32)
     $btnSaveConfig.Anchor = "Bottom,Right"
     $btnSaveConfig.BackColor = [System.Drawing.Color]::FromArgb(46, 125, 50)
@@ -402,7 +406,7 @@ function Show-ServicesTasksDialog {
 
     $btnExport = New-Object System.Windows.Forms.Button
     $btnExport.Text = "Export CSV"
-    $btnExport.Location = New-Object System.Drawing.Point(890, 557)
+    $btnExport.Location = New-Object System.Drawing.Point(850, 547)
     $btnExport.Size = New-Object System.Drawing.Size(160, 32)
     $btnExport.Anchor = "Bottom,Right"
     $btnExport.FlatStyle = "Flat"
@@ -424,27 +428,20 @@ function Show-ServicesTasksDialog {
     $refreshGrid = {
         & $syncCheckStatesFromGrid
         $dgv.Rows.Clear()
-        $typeFilter = $cmbType.SelectedItem
         $searchText = $txtFilter.Text.Trim()
 
         $shown = 0
         foreach ($r in $script:ScanAllRows) {
-            if ($typeFilter -ne "All" -and $r.Type -ne $typeFilter -and $r.Type -ne "Error") { continue }
             if ($searchText) {
-                $haystack = "$($r.Server) $($r.Type) $($r.Name) $($r.Detail) $($r.Status)"
+                $haystack = "$($r.Server) $($r.Name) $($r.Detail) $($r.Status)"
                 if ($haystack -notlike "*$searchText*") { continue }
             }
-            $idx = $dgv.Rows.Add(
-                $r.Selected,
-                $r.Server,
-                $r.Type,
-                $r.Name,
-                $r.Detail,
-                $r.Status,
-                $r.StartOrLastRun,
-                $r.NextRun,
-                $r.LastResult
-            )
+            $idx = if ($isService) {
+                $dgv.Rows.Add($r.Selected, $r.Server, $r.Name, $r.Detail, $r.Status, $r.StartOrLastRun)
+            }
+            else {
+                $dgv.Rows.Add($r.Selected, $r.Server, $r.Name, $r.Detail, $r.Status, $r.StartOrLastRun, $r.NextRun, $r.LastResult)
+            }
             $dgv.Rows[$idx].Tag = $r
             $shown++
         }
@@ -471,103 +468,99 @@ function Show-ServicesTasksDialog {
         }
 
         $cfg = Get-MonitoredConfig -Environment $script:ActiveEnv
-        $hasConfig = ($cfg.Services.Count -gt 0 -or $cfg.Tasks.Count -gt 0)
-        $useFilter = (-not $ForceFull) -and $hasConfig
-
-        $filterServices = if ($useFilter) { @($cfg.Services) } else { @() }
-        $filterTasks = if ($useFilter) { @($cfg.Tasks) } else { @() }
+        $savedList = if ($isService) { @($cfg.Services) } else { @($cfg.Tasks) }
+        $useFilter = (-not $ForceFull) -and ($savedList.Count -gt 0)
+        $filterItems = if ($useFilter) { $savedList } else { @() }
 
         $btnScan.Enabled = $false
         $btnFullScan.Enabled = $false
         $dlg.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
 
         try {
-            $sb = {
-                param([string[]]$SvcFilter, [string[]]$TaskFilter, [bool]$ApplyFilter)
-
-                $items = [System.Collections.Generic.List[object]]::new()
-
-                $svcSet = $null
-                $taskSet = $null
-                if ($ApplyFilter) {
-                    $svcSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-                    foreach ($s in $SvcFilter) { [void]$svcSet.Add($s) }
-                    $taskSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-                    foreach ($t in $TaskFilter) { [void]$taskSet.Add($t) }
-                }
-
-                # Services
-                $services = Get-Service -ErrorAction SilentlyContinue
-                foreach ($svc in $services) {
-                    if ($ApplyFilter -and (-not $svcSet.Contains($svc.Name))) { continue }
-                    $startType = try { [string]$svc.StartType } catch { "" }
-                    $items.Add([PSCustomObject]@{
-                        Type           = "Service"
-                        Name           = $svc.Name
-                        Detail         = $svc.DisplayName
-                        Status         = [string]$svc.Status
-                        StartOrLastRun = $startType
-                        NextRun        = ""
-                        LastResult     = ""
-                    })
-                }
-
-                # Scheduled Tasks
-                if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
-                    $tasks = Get-ScheduledTask -ErrorAction SilentlyContinue
-                    foreach ($t in $tasks) {
-                        $fullTaskKey = "$($t.TaskPath)$($t.TaskName)"
-                        if ($ApplyFilter -and (-not $taskSet.Contains($fullTaskKey)) -and (-not $taskSet.Contains($t.TaskName))) { continue }
-
-                        $info = $null
-                        try { $info = Get-ScheduledTaskInfo -TaskName $t.TaskName -TaskPath $t.TaskPath -ErrorAction SilentlyContinue } catch {}
-                        $lastRun = if ($info -and $info.LastRunTime -and $info.LastRunTime.Year -gt 1900) { $info.LastRunTime.ToString("yyyy-MM-dd HH:mm:ss") } else { "" }
-                        $nextRun = if ($info -and $info.NextRunTime -and $info.NextRunTime.Year -gt 1900) { $info.NextRunTime.ToString("yyyy-MM-dd HH:mm:ss") } else { "" }
-                        $lastRes = if ($info) { [string]$info.LastTaskResult } else { "" }
-
+            $sb = if ($isService) {
+                {
+                    param([string[]]$ItemFilter, [bool]$ApplyFilter)
+                    $items = [System.Collections.Generic.List[object]]::new()
+                    $set = $null
+                    if ($ApplyFilter) {
+                        $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                        foreach ($s in $ItemFilter) { [void]$set.Add($s) }
+                    }
+                    foreach ($svc in (Get-Service -ErrorAction SilentlyContinue)) {
+                        if ($ApplyFilter -and (-not $set.Contains($svc.Name))) { continue }
+                        $startType = try { [string]$svc.StartType } catch { "" }
                         $items.Add([PSCustomObject]@{
-                            Type           = "Task"
-                            Name           = $t.TaskName
-                            Detail         = $t.TaskPath
-                            Status         = [string]$t.State
-                            StartOrLastRun = $lastRun
-                            NextRun        = $nextRun
-                            LastResult     = $lastRes
+                            Name           = $svc.Name
+                            Detail         = $svc.DisplayName
+                            Status         = [string]$svc.Status
+                            StartOrLastRun = $startType
+                            NextRun        = ""
+                            LastResult     = ""
+                            IsError        = $false
                         })
                     }
+                    return $items
                 }
+            }
+            else {
+                {
+                    param([string[]]$ItemFilter, [bool]$ApplyFilter)
+                    $items = [System.Collections.Generic.List[object]]::new()
+                    $set = $null
+                    if ($ApplyFilter) {
+                        $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                        foreach ($t in $ItemFilter) { [void]$set.Add($t) }
+                    }
+                    if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+                        foreach ($t in (Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+                            $fullTaskKey = "$($t.TaskPath)$($t.TaskName)"
+                            if ($ApplyFilter -and (-not $set.Contains($fullTaskKey)) -and (-not $set.Contains($t.TaskName))) { continue }
 
-                return $items
+                            $info = $null
+                            try { $info = Get-ScheduledTaskInfo -TaskName $t.TaskName -TaskPath $t.TaskPath -ErrorAction SilentlyContinue } catch {}
+                            $lastRun = if ($info -and $info.LastRunTime -and $info.LastRunTime.Year -gt 1900) { $info.LastRunTime.ToString("yyyy-MM-dd HH:mm:ss") } else { "" }
+                            $nextRun = if ($info -and $info.NextRunTime -and $info.NextRunTime.Year -gt 1900) { $info.NextRunTime.ToString("yyyy-MM-dd HH:mm:ss") } else { "" }
+                            $lastRes = if ($info) { [string]$info.LastTaskResult } else { "" }
+
+                            $items.Add([PSCustomObject]@{
+                                Name           = $t.TaskName
+                                Detail         = $t.TaskPath
+                                Status         = [string]$t.State
+                                StartOrLastRun = $lastRun
+                                NextRun        = $nextRun
+                                LastResult     = $lastRes
+                                IsError        = $false
+                            })
+                        }
+                    }
+                    return $items
+                }
             }
 
-            $scanOut = Invoke-ServerScan -TargetServers $targets -ScriptBlock $sb -ArgumentList @($filterServices, $filterTasks, $useFilter) -StatusLabel $lblStatus
+            $scanOut = Invoke-ServerScan -TargetServers $targets -ScriptBlock $sb -ArgumentList @($filterItems, $useFilter) -StatusLabel $lblStatus
 
-            $cfgSvcSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-            foreach ($s in $cfg.Services) { [void]$cfgSvcSet.Add($s) }
-            $cfgTaskSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-            foreach ($t in $cfg.Tasks) { [void]$cfgTaskSet.Add($t) }
+            $savedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($x in $savedList) { [void]$savedSet.Add($x) }
 
             $script:ScanAllRows.Clear()
             foreach ($item in $scanOut.Results) {
-                $isSelected = $false
-                if ($item.Type -eq "Service") {
-                    $isSelected = $cfgSvcSet.Contains($item.Name)
+                $isSelected = if ($isService) {
+                    $savedSet.Contains($item.Name)
                 }
-                elseif ($item.Type -eq "Task") {
-                    $fullKey = "$($item.Detail)$($item.Name)"
-                    $isSelected = $cfgTaskSet.Contains($fullKey) -or $cfgTaskSet.Contains($item.Name)
+                else {
+                    $savedSet.Contains("$($item.Detail)$($item.Name)") -or $savedSet.Contains($item.Name)
                 }
 
                 $script:ScanAllRows.Add([PSCustomObject]@{
                     Selected       = $isSelected
                     Server         = $item._ServerName
-                    Type           = $item.Type
                     Name           = $item.Name
                     Detail         = $item.Detail
                     Status         = $item.Status
                     StartOrLastRun = $item.StartOrLastRun
                     NextRun        = $item.NextRun
                     LastResult     = $item.LastResult
+                    IsError        = $false
                 })
             }
 
@@ -575,13 +568,13 @@ function Show-ServicesTasksDialog {
                 $script:ScanAllRows.Add([PSCustomObject]@{
                     Selected       = $false
                     Server         = $err.Server
-                    Type           = "Error"
                     Name           = "Connection/Scan Error"
                     Detail         = $err.Message
                     Status         = "Failed"
                     StartOrLastRun = ""
                     NextRun        = ""
                     LastResult     = ""
+                    IsError        = $true
                 })
             }
 
@@ -599,35 +592,44 @@ function Show-ServicesTasksDialog {
 
     $btnScan.Add_Click({ & $runScan $false })
     $btnFullScan.Add_Click({ & $runScan $true })
-    $cmbType.Add_SelectedIndexChanged({ & $refreshGrid })
     $txtFilter.Add_TextChanged({ & $refreshGrid })
 
     $btnSaveConfig.Add_Click({
         & $syncCheckStatesFromGrid
-        $selectedSvcs = [System.Collections.Generic.List[string]]::new()
-        $selectedTasks = [System.Collections.Generic.List[string]]::new()
+        $selectedItems = [System.Collections.Generic.List[string]]::new()
 
         foreach ($r in $script:ScanAllRows) {
-            if (-not $r.Selected) { continue }
-            if ($r.Type -eq "Service") {
-                $selectedSvcs.Add($r.Name)
+            if (-not $r.Selected -or $r.IsError) { continue }
+            if ($isService) {
+                $selectedItems.Add($r.Name)
             }
-            elseif ($r.Type -eq "Task") {
-                $selectedTasks.Add("$($r.Detail)$($r.Name)")
+            else {
+                $selectedItems.Add("$($r.Detail)$($r.Name)")
             }
         }
 
-        Save-MonitoredConfig -Environment $script:ActiveEnv -Services $selectedSvcs.ToArray() -Tasks $selectedTasks.ToArray()
+        if ($isService) {
+            Save-MonitoredConfig -Environment $script:ActiveEnv -Services $selectedItems.ToArray()
+        }
+        else {
+            Save-MonitoredConfig -Environment $script:ActiveEnv -Tasks $selectedItems.ToArray()
+        }
         [System.Windows.Forms.MessageBox]::Show(
-            "Saved $($selectedSvcs.Count) service(s) and $($selectedTasks.Count) task(s) for environment '$($script:ActiveEnv)' to servers.json.",
+            "Saved $($selectedItems.Count) $($modeLabel.ToLower()) for environment '$($script:ActiveEnv)' to servers.json.",
             "Config Saved", "OK", "Information")
     })
 
     $btnExport.Add_Click({
         & $syncCheckStatesFromGrid
-        $exportRows = $script:ScanAllRows | Select-Object Server, Type, Name, @{ N = "DisplayNameOrPath"; E = { $_.Detail } }, Status, @{ N = "StartTypeOrLastRun"; E = { $_.StartOrLastRun } }, NextRun, LastResult, Selected
+        $exportRows = if ($isService) {
+            $script:ScanAllRows | Select-Object Server, @{ N = "ServiceName"; E = { $_.Name } }, @{ N = "DisplayName"; E = { $_.Detail } }, Status, @{ N = "StartType"; E = { $_.StartOrLastRun } }, Selected
+        }
+        else {
+            $script:ScanAllRows | Select-Object Server, @{ N = "TaskName"; E = { $_.Name } }, @{ N = "TaskPath"; E = { $_.Detail } }, @{ N = "State"; E = { $_.Status } }, @{ N = "LastRun"; E = { $_.StartOrLastRun } }, NextRun, LastResult, Selected
+        }
         $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
-        Export-GridDataToCsv -Rows $exportRows -DefaultFileName "ServicesAndTasks_$($script:ActiveEnv)_$stamp.csv"
+        $prefix = if ($isService) { "Services" } else { "ScheduledTasks" }
+        Export-GridDataToCsv -Rows $exportRows -DefaultFileName "${prefix}_$($script:ActiveEnv)_$stamp.csv"
     })
 
     $dlg.Add_Shown({ & $runScan $false })

@@ -473,7 +473,7 @@ if ($null -ne $initCredObj) {
 # Build main window
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Server Navigator"
-$form.Size = New-Object System.Drawing.Size(800, 560)
+$form.Size = New-Object System.Drawing.Size(800, 550)
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedSingle"
 $form.MaximizeBox = $false
@@ -833,21 +833,32 @@ $form.Controls.Add($btnDelete)
 # Row 3 - Remote Scanning Actions
 $row3Y = $row2Y + $buttonH + $buttonGap
 
-$btnScanServicesTasks = New-Object System.Windows.Forms.Button
-$btnScanServicesTasks.Text = "Scan Services & Tasks"
-$btnScanServicesTasks.Size = New-Object System.Drawing.Size(222, $buttonH)
-$btnScanServicesTasks.Location = New-Object System.Drawing.Point($col1, $row3Y)
-$btnScanServicesTasks.BackColor = [System.Drawing.Color]::FromArgb(25, 118, 210)
-$btnScanServicesTasks.ForeColor = [System.Drawing.Color]::White
-$btnScanServicesTasks.FlatStyle = "Flat"
-$btnScanServicesTasks.Cursor = "Hand"
-$btnScanServicesTasks.Add_Click({ Show-ServicesTasksDialog })
-$form.Controls.Add($btnScanServicesTasks)
+$btnScanServices = New-Object System.Windows.Forms.Button
+$btnScanServices.Text = "Services"
+$btnScanServices.Size = New-Object System.Drawing.Size($buttonW, $buttonH)
+$btnScanServices.Location = New-Object System.Drawing.Point($col1, $row3Y)
+$btnScanServices.BackColor = [System.Drawing.Color]::FromArgb(25, 118, 210)
+$btnScanServices.ForeColor = [System.Drawing.Color]::White
+$btnScanServices.FlatStyle = "Flat"
+$btnScanServices.Cursor = "Hand"
+$btnScanServices.Add_Click({ Show-ServicesTasksDialog -Mode "Service" })
+$form.Controls.Add($btnScanServices)
+
+$btnScanTasks = New-Object System.Windows.Forms.Button
+$btnScanTasks.Text = "Tasks"
+$btnScanTasks.Size = New-Object System.Drawing.Size($buttonW, $buttonH)
+$btnScanTasks.Location = New-Object System.Drawing.Point($col2, $row3Y)
+$btnScanTasks.BackColor = [System.Drawing.Color]::FromArgb(25, 118, 210)
+$btnScanTasks.ForeColor = [System.Drawing.Color]::White
+$btnScanTasks.FlatStyle = "Flat"
+$btnScanTasks.Cursor = "Hand"
+$btnScanTasks.Add_Click({ Show-ServicesTasksDialog -Mode "Task" })
+$form.Controls.Add($btnScanTasks)
 
 $btnPatchKB = New-Object System.Windows.Forms.Button
 $btnPatchKB.Text = "Patch / KB Info"
-$btnPatchKB.Size = New-Object System.Drawing.Size(223, $buttonH)
-$btnPatchKB.Location = New-Object System.Drawing.Point(($col1 + 222 + $buttonGap), $row3Y)
+$btnPatchKB.Size = New-Object System.Drawing.Size($buttonW, $buttonH)
+$btnPatchKB.Location = New-Object System.Drawing.Point($col3, $row3Y)
 $btnPatchKB.BackColor = [System.Drawing.Color]::FromArgb(0, 121, 107)
 $btnPatchKB.ForeColor = [System.Drawing.Color]::White
 $btnPatchKB.FlatStyle = "Flat"
@@ -1015,7 +1026,7 @@ $pnlBookmarks.Controls.Add($btnDeleteBkm)
 
 # â”€â”€ Status Bar â”€â”€
 $statusPanel = New-Object System.Windows.Forms.Panel
-$statusPanel.Location = New-Object System.Drawing.Point(0, 440)
+$statusPanel.Location = New-Object System.Drawing.Point(0, 478)
 $statusPanel.Size = New-Object System.Drawing.Size(800, 30)
 $statusPanel.BackColor = [System.Drawing.Color]::FromArgb(236, 239, 241)
 $form.Controls.Add($statusPanel)

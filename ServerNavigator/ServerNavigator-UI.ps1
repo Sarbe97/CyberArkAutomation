@@ -473,7 +473,7 @@ if ($null -ne $initCredObj) {
 # Build main window
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Server Navigator"
-$form.Size = New-Object System.Drawing.Size(800, 530)
+$form.Size = New-Object System.Drawing.Size(800, 560)
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedSingle"
 $form.MaximizeBox = $false
@@ -829,6 +829,31 @@ $btnDelete.Add_Click({
         }
     })
 $form.Controls.Add($btnDelete)
+
+# Row 3 - Remote Scanning Actions
+$row3Y = $row2Y + $buttonH + $buttonGap
+
+$btnScanServicesTasks = New-Object System.Windows.Forms.Button
+$btnScanServicesTasks.Text = "Scan Services & Tasks"
+$btnScanServicesTasks.Size = New-Object System.Drawing.Size(222, $buttonH)
+$btnScanServicesTasks.Location = New-Object System.Drawing.Point($col1, $row3Y)
+$btnScanServicesTasks.BackColor = [System.Drawing.Color]::FromArgb(25, 118, 210)
+$btnScanServicesTasks.ForeColor = [System.Drawing.Color]::White
+$btnScanServicesTasks.FlatStyle = "Flat"
+$btnScanServicesTasks.Cursor = "Hand"
+$btnScanServicesTasks.Add_Click({ Show-ServicesTasksDialog })
+$form.Controls.Add($btnScanServicesTasks)
+
+$btnPatchKB = New-Object System.Windows.Forms.Button
+$btnPatchKB.Text = "Patch / KB Info"
+$btnPatchKB.Size = New-Object System.Drawing.Size(223, $buttonH)
+$btnPatchKB.Location = New-Object System.Drawing.Point(($col1 + 222 + $buttonGap), $row3Y)
+$btnPatchKB.BackColor = [System.Drawing.Color]::FromArgb(0, 121, 107)
+$btnPatchKB.ForeColor = [System.Drawing.Color]::White
+$btnPatchKB.FlatStyle = "Flat"
+$btnPatchKB.Cursor = "Hand"
+$btnPatchKB.Add_Click({ Show-PatchKBDialog })
+$form.Controls.Add($btnPatchKB)
 
 # â”€â”€ Bookmarks Panel â”€â”€
 $pnlBookmarks = New-Object System.Windows.Forms.GroupBox

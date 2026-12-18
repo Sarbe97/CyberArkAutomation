@@ -118,7 +118,7 @@ function Save-Servers {
                 $grouped | Add-Member -MemberType NoteProperty -Name $env -Value @()
             }
         }
-        $grouped | ConvertTo-Json -Depth 4 | Set-Content $script:ConfigFile -Encoding UTF8
+        $grouped | ConvertTo-Json -Depth 6 | Set-Content $script:ConfigFile -Encoding UTF8
     }
     catch {
         [System.Windows.Forms.MessageBox]::Show(
@@ -461,4 +461,5 @@ if (-not $script:SavedUsers.ContainsKey("LogExtensions")) {
 }
 
 . "$PSScriptRoot\LogViewer.ps1"
+. "$PSScriptRoot\ServerScanner.ps1"
 . "$PSScriptRoot\ServerNavigator-UI.ps1"
